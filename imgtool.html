@@ -1,0 +1,1633 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AI画像リサイズ・一括最適化ツール（JPG / WebP変換・900×506対応）</title>
+<meta name="description" content="PNGやAI生成画像を900×506へ一括リサイズ・トリミングし、JPG（MozJPEG）やWebPへ高品質・高圧縮で変換できるブラウザ完結型Webツール。目標KB指定やビフォーアフター比較に対応。">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #273549;
+    --border: #334155;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --accent: #10b981;
+    --accent-hover: #059669;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    padding-bottom: 96px;
+  }
+  header {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 16px;
+  }
+  .header-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-badge {
+    background: rgba(59, 130, 246, 0.18);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.4);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  h1 {
+    font-size: 18px;
+    margin: 0;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 2px 0 0;
+  }
+  .engine-status {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+  .dot.ready { background: var(--accent); }
+
+  main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 16px;
+    display: grid;
+    grid-template-columns: 340px 1fr;
+    gap: 16px;
+  }
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0 0 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #e2e8f0;
+  }
+
+  /* Dropzone */
+  .dropzone {
+    border: 2px dashed #475569;
+    border-radius: var(--radius);
+    padding: 26px 16px;
+    text-align: center;
+    background: rgba(30, 41, 59, 0.6);
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 14px;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--primary);
+    background: rgba(59, 130, 246, 0.1);
+  }
+  .dropzone-icon { font-size: 28px; margin-bottom: 6px; }
+  .dropzone-main { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .dropzone-sub { font-size: 12px; color: var(--text-muted); }
+
+  /* Controls */
+  .control-group { margin-bottom: 14px; }
+  .control-label {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    margin-bottom: 6px;
+  }
+  .val-badge {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 1px 8px;
+    border-radius: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: #60a5fa;
+  }
+
+  .seg-group {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+  .seg-group.cols-4 { grid-template-columns: repeat(4, 1fr); }
+  .seg-btn {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    padding: 8px 6px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+  }
+  .seg-btn.active {
+    background: rgba(59, 130, 246, 0.2);
+    border-color: var(--primary);
+    color: #fff;
+  }
+
+  select, input[type="number"], input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  input[type="range"] {
+    width: 100%;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .row-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .inline-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #cbd5e1;
+    cursor: pointer;
+    user-select: none;
+    margin-top: 6px;
+  }
+  .inline-check input { width: 16px; height: 16px; accent-color: var(--primary); }
+
+  details.advanced-box {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    background: rgba(15, 23, 42, 0.45);
+    margin-top: 10px;
+  }
+  details.advanced-box summary {
+    font-size: 12px;
+    font-weight: 700;
+    color: #93c5fd;
+    cursor: pointer;
+    user-select: none;
+  }
+  .adv-inner { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-accent { background: var(--accent); color: #fff; }
+  .btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-ghost {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover:not(:disabled) { background: #334155; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; }
+
+  /* Summary bar */
+  .summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    margin-bottom: 14px;
+  }
+  .stats-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    font-size: 12px;
+  }
+  .stat-pill {
+    background: var(--bg);
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+  }
+  .stat-pill strong { color: #34d399; }
+
+  /* File list */
+  .file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .empty-state {
+    text-align: center;
+    padding: 48px 16px;
+    color: var(--text-muted);
+    font-size: 13px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+  }
+  .file-item {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    gap: 12px;
+    align-items: center;
+  }
+  @media (max-width: 560px) {
+    .file-item { grid-template-columns: 1fr; }
+  }
+  .thumb-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #0b1120;
+    border-radius: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    cursor: pointer;
+  }
+  .thumb-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+  .thumb-tag {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    background: rgba(15, 23, 42, 0.85);
+    color: #e2e8f0;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .item-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .name-input {
+    flex: 1;
+    min-width: 0;
+    padding: 5px 8px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .ext-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+    white-space: nowrap;
+  }
+  .meta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .size-diff {
+    color: #f8fafc;
+    font-weight: 600;
+  }
+  .ratio-badge {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 700;
+    font-size: 11px;
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+  }
+  .ratio-badge.warn {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+  }
+  .item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .q-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 3px 6px;
+    border-radius: 6px;
+    color: var(--text-muted);
+  }
+  .q-mini input {
+    width: 46px;
+    padding: 2px 4px;
+    font-size: 11px;
+    text-align: right;
+  }
+
+  /* Guide section */
+  .guide-section {
+    max-width: 1120px;
+    margin: 8px auto 0;
+    padding: 0 16px;
+  }
+  .guide-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  @media (max-width: 780px) {
+    .guide-grid { grid-template-columns: 1fr; }
+  }
+  .guide-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .guide-card h3 {
+    margin: 0 0 6px;
+    font-size: 13px;
+    color: #e2e8f0;
+  }
+
+  /* Bottom floating bar for mobile/desktop quick action */
+  .floating-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(15, 23, 42, 0.94);
+    backdrop-filter: blur(8px);
+    border-top: 1px solid var(--border);
+    padding: 10px 16px;
+    z-index: 40;
+  }
+  .floating-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  /* Modals */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.84);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    z-index: 100;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    width: 100%;
+    max-width: 760px;
+    max-height: 92vh;
+    overflow: auto;
+    padding: 16px;
+  }
+  .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .modal-header h2 { font-size: 15px; margin: 0; }
+
+  /* Cropper */
+  .crop-stage-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto 12px;
+    background: #020617;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    touch-action: none;
+    user-select: none;
+  }
+  #cropCanvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    cursor: grab;
+  }
+  #cropCanvas:active { cursor: grabbing; }
+
+  /* Compare slider */
+  .compare-wrap {
+    position: relative;
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto 12px;
+    background: #020617;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    user-select: none;
+    touch-action: none;
+  }
+  .compare-base {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .compare-overlay {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    width: 50%;
+  }
+  .compare-overlay img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .compare-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 2px;
+    background: #38bdf8;
+    box-shadow: 0 0 8px rgba(0,0,0,0.8);
+    pointer-events: none;
+  }
+  .compare-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #0ea5e9;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+  }
+  .compare-labels {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-bottom: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h1>AI画像リサイズ・一括圧縮ツール</h1>
+          <span class="brand-badge">900×506 / JPG &amp; WebP</span>
+        </div>
+        <p class="subtitle">PNGの自動トリミング・サイズ統一・高度な軽量化をブラウザ内完結（サーバー送信なし）</p>
+      </div>
+    </div>
+    <div class="engine-status" id="engineStatus">
+      <span class="dot" id="engineDot"></span>
+      <span id="engineText">圧縮エンジン準備中...</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Left Panel: Settings -->
+  <section class="card">
+    <h2 class="card-title">1. 画像を選択</h2>
+    <div class="dropzone" id="dropzone">
+      <div class="dropzone-icon">🖼️</div>
+      <div class="dropzone-main">タップして写真・画像を選択</div>
+      <div class="dropzone-sub">PNG / JPG / WebP 複数一括対応・ドラッグ＆ドロップ可</div>
+      <input type="file" id="fileInput" accept="image/*" multiple hidden>
+    </div>
+
+    <h2 class="card-title">2. 出力フォーマット・サイズ</h2>
+    <div class="control-group">
+      <div class="control-label">出力形式</div>
+      <div class="seg-group" id="formatGroup">
+        <button type="button" class="seg-btn active" data-format="jpeg">JPG（MozJPEG）</button>
+        <button type="button" class="seg-btn" data-format="webp">WebP（超軽量）</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">出力サイズ・比率統一</div>
+      <select id="sizePreset">
+        <option value="900x506" selected>900 × 506（16:9 記事標準・自動切り抜き）</option>
+        <option value="1200x630">1200 × 630（OGP・SNSシェア用）</option>
+        <option value="w900">横幅 900px（元の縦横比を維持）</option>
+        <option value="w1200">横幅 1200px（元の縦横比を維持）</option>
+        <option value="original">リサイズなし（元解像度のまま圧縮）</option>
+        <option value="custom">カスタムサイズ指定（切り抜き）</option>
+      </select>
+      <div class="row-2" id="customSizeRow" style="display:none;margin-top:8px;">
+        <div>
+          <input type="number" id="customW" value="900" min="16" max="8000" placeholder="幅(px)">
+        </div>
+        <div>
+          <input type="number" id="customH" value="506" min="16" max="8000" placeholder="高さ(px)">
+        </div>
+      </div>
+    </div>
+
+    <h2 class="card-title">3. 圧縮プリセット・手動調整</h2>
+    <div class="control-group">
+      <div class="control-label">かんたんプリセット</div>
+      <div class="seg-group cols-4" id="qualityPresetGroup">
+        <button type="button" class="seg-btn" data-q="88">高画質</button>
+        <button type="button" class="seg-btn active" data-q="78">標準</button>
+        <button type="button" class="seg-btn" data-q="58">強圧縮</button>
+        <button type="button" class="seg-btn" data-q="38">限界</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="control-label">
+        <span>圧縮品質（1〜100%）</span>
+        <span class="val-badge" id="qualityVal">78%</span>
+      </div>
+      <input type="range" id="qualityRange" min="1" max="100" value="78">
+    </div>
+
+    <div class="control-group">
+      <label class="inline-check">
+        <input type="checkbox" id="targetSizeEnable">
+        <span>目標ファイルサイズ以下に自動調整する</span>
+      </label>
+      <div id="targetSizeRow" style="display:none;margin-top:8px;">
+        <div class="row-2" style="align-items:center;">
+          <input type="number" id="targetKbInput" value="120" min="10" max="10000">
+          <span style="font-size:12px;color:var(--text-muted);">KB 以下に収める</span>
+        </div>
+      </div>
+    </div>
+
+    <details class="advanced-box">
+      <summary>高度な圧縮・変換オプション</summary>
+      <div class="adv-inner">
+        <div>
+          <div class="control-label">
+            <span>透過PNGの背景色（JPG変換時）</span>
+          </div>
+          <select id="bgFillMode">
+            <option value="#ffffff" selected>白背景（#FFFFFF）</option>
+            <option value="#000000">黒背景（#000000）</option>
+            <option value="#0f172a">ダークネイビー（#0F172A）</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="control-label">
+            <span>クロマサブサンプリング（MozJPEG）</span>
+          </div>
+          <select id="chromaMode">
+            <option value="420" selected>4:2:0（高圧縮・Web標準）</option>
+            <option value="444">4:4:4（色のにじみ防止・赤字や図表向け）</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="control-label">
+            <span>ノイズ平滑化（容量をさらに削減）</span>
+            <span class="val-badge" id="smoothVal">0</span>
+          </div>
+          <input type="range" id="smoothingRange" min="0" max="40" value="0">
+        </div>
+
+        <label class="inline-check">
+          <input type="checkbox" id="progressiveCheck" checked>
+          <span>プログレッシブJPEG有効化（表示体感高速化）</span>
+        </label>
+
+        <label class="inline-check">
+          <input type="checkbox" id="grayscaleCheck">
+          <span>グレースケール化（モノクロ圧縮）</span>
+        </label>
+
+        <div>
+          <div class="control-label">ファイル名の一括連番リネーム（任意）</div>
+          <input type="text" id="batchPrefix" placeholder="例: unagi_point（空欄なら元の名前を維持）">
+        </div>
+      </div>
+    </details>
+
+    <div style="margin-top:14px;display:flex;gap:8px;">
+      <button type="button" class="btn btn-primary" id="reprocessBtn" style="flex:1;" disabled>設定を全画像に再適用</button>
+      <button type="button" class="btn btn-ghost" id="clearAllBtn" disabled>クリア</button>
+    </div>
+  </section>
+
+  <!-- Right Panel: Queue & Results -->
+  <section class="card">
+    <div class="summary-bar">
+      <div class="stats-chips">
+        <span class="stat-pill">枚数: <strong id="statCount">0</strong> 枚</span>
+        <span class="stat-pill">合計: <span id="statBefore">0 KB</span> → <strong id="statAfter">0 KB</strong></span>
+        <span class="stat-pill">削減率: <strong id="statSaved">0%</strong></span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-accent btn-sm" id="downloadZipBtn" disabled>📦 ZIPで一括保存</button>
+      </div>
+    </div>
+
+    <div class="file-list" id="fileList">
+      <div class="empty-state">
+        左（または上）の枠から画像を選択すると、<br>
+        自動で <strong>900×506</strong> への比率調整・変換・圧縮が実行されます。<br>
+        構図がズレた画像だけ「トリミング調整」で指ドラッグ微調整できます。
+      </div>
+    </div>
+  </section>
+</main>
+
+<section class="guide-section">
+  <div class="guide-grid">
+    <div class="guide-card">
+      <h3>16:9の微妙なズレを自動統一</h3>
+      AI生成画像で起きがちな「1024×576」や微妙に比率が違うPNGも、中央基準で自動トリミングし指定サイズ（初期値900×506）へ一括整形します。
+    </div>
+    <div class="guide-card">
+      <h3>MozJPEG &amp; 目標KB自動探索</h3>
+      ブラウザ内で動くMozJPEGエンコーダと二分探索により、品質スライダーでの手動調整はもちろん「120KB以下」などの容量指定にも対応します。
+    </div>
+    <div class="guide-card">
+      <h3>完全ローカル処理でプライバシー安全</h3>
+      すべてのリサイズ・変換・圧縮はお使いの端末（iPhone / PC）のブラウザ内だけで完結し、外部サーバーへ画像は一切送信されません。
+    </div>
+  </div>
+</section>
+
+<div class="floating-bar">
+  <div class="floating-inner">
+    <div style="font-size:12px;color:var(--text-muted);" id="floatingStatus">画像を選択してください</div>
+    <div style="display:flex;gap:8px;">
+      <button type="button" class="btn btn-ghost btn-sm" id="addMoreBtn">＋ 画像追加</button>
+      <button type="button" class="btn btn-accent btn-sm" id="floatingZipBtn" disabled>📦 ZIP一括保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Trim Modal -->
+<div class="modal-backdrop" id="trimModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2>トリミング位置・ズーム調整</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="closeTrimBtn">閉じる</button>
+    </div>
+    <p style="font-size:12px;color:var(--text-muted);margin:0 0 8px;">
+      枠内を指またはマウスでドラッグして切り抜き位置を調整できます。
+    </p>
+    <div class="crop-stage-wrap">
+      <canvas id="cropCanvas" width="900" height="506"></canvas>
+    </div>
+    <div class="control-group">
+      <div class="control-label">
+        <span>ズーム倍率</span>
+        <span class="val-badge" id="cropZoomVal">1.00x</span>
+      </div>
+      <input type="range" id="cropZoomRange" min="1" max="3" step="0.02" value="1">
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;">
+      <button type="button" class="btn btn-ghost" id="resetCropBtn">中央にリセット</button>
+      <button type="button" class="btn btn-primary" id="applyCropBtn">この位置で確定</button>
+    </div>
+  </div>
+</div>
+
+<!-- Compare Modal -->
+<div class="modal-backdrop" id="compareModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2>画質比較（左：元画像 ／ 右：圧縮後）</h2>
+      <button type="button" class="btn btn-ghost btn-sm" id="closeCompareBtn">閉じる</button>
+    </div>
+    <div class="compare-labels">
+      <span id="cmpBeforeLabel">元画像</span>
+      <span id="cmpAfterLabel">変換後</span>
+    </div>
+    <div class="compare-wrap" id="compareWrap">
+      <img class="compare-base" id="cmpAfterImg" alt="圧縮後">
+      <div class="compare-overlay" id="cmpOverlay">
+        <img id="cmpBeforeImg" alt="元画像">
+      </div>
+      <div class="compare-divider" id="cmpDivider">
+        <div class="compare-handle">◀ 比較 ▶</div>
+      </div>
+    </div>
+    <div style="text-align:right;">
+      <button type="button" class="btn btn-primary btn-sm" id="closeCompareBtn2">OK</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+  // MozJPEG WASM loader (@jsquash/jpeg) with automatic Canvas fallback
+  let mozEncode = null;
+  const engineDot = document.getElementById('engineDot');
+  const engineText = document.getElementById('engineText');
+
+  (async () => {
+    try {
+      const mod = await import('https://esm.sh/@jsquash/jpeg@1.4.0?bundle');
+      if (mod && typeof mod.encode === 'function') {
+        mozEncode = mod.encode;
+        engineDot.classList.add('ready');
+        engineText.textContent = 'MozJPEG WASM 稼働中';
+      } else {
+        throw new Error('encode not found');
+      }
+    } catch (e) {
+      engineDot.classList.add('ready');
+      engineText.textContent = '標準高速エンジン稼働中';
+    }
+  })();
+
+  // App State
+  const state = {
+    items: [], // { id, file, img, origW, origH, baseName, customQuality, crop: { zoom, offsetX, offsetY }, outBlob, outUrl, outW, outH, usedQuality, processing }
+    format: 'jpeg',
+    sizePreset: '900x506',
+    customW: 900,
+    customH: 506,
+    quality: 78,
+    targetSizeEnable: false,
+    targetKb: 120,
+    bgFill: '#ffffff',
+    chroma: '420',
+    smoothing: 0,
+    progressive: true,
+    grayscale: false,
+    batchPrefix: ''
+  };
+
+  // DOM refs
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const fileList = document.getElementById('fileList');
+  const sizePreset = document.getElementById('sizePreset');
+  const customSizeRow = document.getElementById('customSizeRow');
+  const customWInput = document.getElementById('customW');
+  const customHInput = document.getElementById('customH');
+  const qualityRange = document.getElementById('qualityRange');
+  const qualityVal = document.getElementById('qualityVal');
+  const targetSizeEnable = document.getElementById('targetSizeEnable');
+  const targetSizeRow = document.getElementById('targetSizeRow');
+  const targetKbInput = document.getElementById('targetKbInput');
+  const bgFillMode = document.getElementById('bgFillMode');
+  const chromaMode = document.getElementById('chromaMode');
+  const smoothingRange = document.getElementById('smoothingRange');
+  const smoothVal = document.getElementById('smoothVal');
+  const progressiveCheck = document.getElementById('progressiveCheck');
+  const grayscaleCheck = document.getElementById('grayscaleCheck');
+  const batchPrefix = document.getElementById('batchPrefix');
+  const reprocessBtn = document.getElementById('reprocessBtn');
+  const clearAllBtn = document.getElementById('clearAllBtn');
+  const downloadZipBtn = document.getElementById('downloadZipBtn');
+  const floatingZipBtn = document.getElementById('floatingZipBtn');
+  const addMoreBtn = document.getElementById('addMoreBtn');
+  const floatingStatus = document.getElementById('floatingStatus');
+
+  // Helpers
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function stripExt(filename) {
+    return filename.replace(/\.[^/.]+$/, '');
+  }
+
+  function sanitizeName(name) {
+    return name.trim().replace(/[\/:*?"<>|]/g, '_') || 'image';
+  }
+
+  function getTargetDimensions(origW, origH) {
+    const p = state.sizePreset;
+    if (p === 'original') {
+      return { mode: 'fit', w: origW, h: origH };
+    }
+    if (p === 'w900' || p === 'w1200') {
+      const targetW = p === 'w900' ? 900 : 1200;
+      if (origW <= targetW) return { mode: 'fit', w: origW, h: origH };
+      const ratio = targetW / origW;
+      return { mode: 'fit', w: targetW, h: Math.max(1, Math.round(origH * ratio)) };
+    }
+    if (p === '1200x630') {
+      return { mode: 'crop', w: 1200, h: 630 };
+    }
+    if (p === 'custom') {
+      const w = Math.max(16, Math.min(8000, parseInt(state.customW, 10) || 900));
+      const h = Math.max(16, Math.min(8000, parseInt(state.customH, 10) || 506));
+      return { mode: 'crop', w, h };
+    }
+    // default 900x506
+    return { mode: 'crop', w: 900, h: 506 };
+  }
+
+  // Render cropped/resized ImageData onto a canvas
+  function renderToCanvas(item, targetSpec) {
+    const canvas = document.createElement('canvas');
+    canvas.width = targetSpec.w;
+    canvas.height = targetSpec.h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    // Fill background (essential for transparent PNG -> JPG)
+    if (state.format === 'jpeg') {
+      ctx.fillStyle = state.bgFill;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
+    if (state.grayscale) {
+      ctx.filter = 'grayscale(100%)';
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+
+    if (targetSpec.mode === 'fit') {
+      ctx.drawImage(item.img, 0, 0, canvas.width, canvas.height);
+    } else {
+      // Cover crop with user zoom & offset (-1..1 normalized)
+      const baseScale = Math.max(canvas.width / item.origW, canvas.height / item.origH);
+      const zoom = item.crop.zoom || 1;
+      const scale = baseScale * zoom;
+      const drawW = item.origW * scale;
+      const drawH = item.origH * scale;
+      const maxShiftX = Math.max(0, (drawW - canvas.width) / 2);
+      const maxShiftY = Math.max(0, (drawH - canvas.height) / 2);
+      const dx = (canvas.width - drawW) / 2 + (item.crop.offsetX || 0) * maxShiftX;
+      const dy = (canvas.height - drawH) / 2 + (item.crop.offsetY || 0) * maxShiftY;
+      ctx.drawImage(item.img, dx, dy, drawW, drawH);
+    }
+
+    return canvas;
+  }
+
+  async function encodeCanvasWithQuality(canvas, quality) {
+    const q = Math.max(1, Math.min(100, Math.round(quality)));
+    if (state.format === 'jpeg' && mozEncode) {
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const subsampling = state.chroma === '444' ? 3 : 1; // 1 = 4:2:0, 3 = 4:4:4 in mozjpeg
+      const opts = {
+        quality: q,
+        progressive: state.progressive,
+        smoothing: state.smoothing,
+        chroma_subsample: subsampling
+      };
+      const buf = await mozEncode(imgData, opts);
+      return new Blob([buf], { type: 'image/jpeg' });
+    }
+
+    const mime = state.format === 'webp' ? 'image/webp' : 'image/jpeg';
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), mime, q / 100);
+    });
+  }
+
+  async function processSingleItem(item) {
+    item.processing = true;
+    renderItemCard(item);
+
+    const spec = getTargetDimensions(item.origW, item.origH);
+    const canvas = renderToCanvas(item, spec);
+    const baseQ = item.customQuality !== null ? item.customQuality : state.quality;
+
+    let finalBlob = null;
+    let usedQ = baseQ;
+
+    if (state.targetSizeEnable && item.customQuality === null) {
+      const limitBytes = Math.max(5 * 1024, (parseInt(state.targetKb, 10) || 120) * 1024);
+      // First check baseQ
+      let testBlob = await encodeCanvasWithQuality(canvas, baseQ);
+      if (testBlob.size <= limitBytes) {
+        finalBlob = testBlob;
+        usedQ = baseQ;
+      } else {
+        // Binary search between 5 and baseQ
+        let low = 5;
+        let high = baseQ;
+        let bestBlob = null;
+        let bestQ = 5;
+        for (let step = 0; step < 6; step++) {
+          const mid = Math.floor((low + high) / 2);
+          const b = await encodeCanvasWithQuality(canvas, mid);
+          if (b.size <= limitBytes) {
+            bestBlob = b;
+            bestQ = mid;
+            low = mid + 1;
+          } else {
+            high = mid - 1;
+          }
+        }
+        if (bestBlob) {
+          finalBlob = bestBlob;
+          usedQ = bestQ;
+        } else {
+          finalBlob = await encodeCanvasWithQuality(canvas, 5);
+          usedQ = 5;
+        }
+      }
+    } else {
+      finalBlob = await encodeCanvasWithQuality(canvas, baseQ);
+      usedQ = baseQ;
+    }
+
+    if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+    item.outBlob = finalBlob;
+    item.outUrl = URL.createObjectURL(finalBlob);
+    item.outW = spec.w;
+    item.outH = spec.h;
+    item.usedQuality = usedQ;
+    item.processing = false;
+
+    renderItemCard(item);
+    updateStats();
+  }
+
+  async function processAllItems() {
+    if (state.items.length === 0) return;
+    floatingStatus.textContent = '変換・圧縮処理中...';
+    for (const item of state.items) {
+      await processSingleItem(item);
+    }
+    updateStats();
+  }
+
+  function getOutputFilename(item, index) {
+    const ext = state.format === 'webp' ? 'webp' : 'jpg';
+    const prefix = state.batchPrefix.trim();
+    if (prefix) {
+      const num = String(index + 1).padStart(2, '0');
+      return `${sanitizeName(prefix)}_${num}.${ext}`;
+    }
+    return `${sanitizeName(item.baseName)}.${ext}`;
+  }
+
+  function updateStats() {
+    const count = state.items.length;
+    document.getElementById('statCount').textContent = count;
+
+    let beforeSum = 0;
+    let afterSum = 0;
+    let readyCount = 0;
+    state.items.forEach((it) => {
+      beforeSum += it.file.size;
+      if (it.outBlob) {
+        afterSum += it.outBlob.size;
+        readyCount++;
+      }
+    });
+
+    document.getElementById('statBefore').textContent = formatBytes(beforeSum);
+    document.getElementById('statAfter').textContent = formatBytes(afterSum);
+
+    let savedPct = 0;
+    if (beforeSum > 0 && afterSum > 0) {
+      savedPct = Math.round((1 - afterSum / beforeSum) * 100);
+    }
+    document.getElementById('statSaved').textContent = `${savedPct > 0 ? '-' : ''}${Math.abs(savedPct)}%`;
+
+    const hasItems = count > 0;
+    const allReady = hasItems && readyCount === count;
+    reprocessBtn.disabled = !hasItems;
+    clearAllBtn.disabled = !hasItems;
+    downloadZipBtn.disabled = !allReady;
+    floatingZipBtn.disabled = !allReady;
+
+    if (!hasItems) {
+      floatingStatus.textContent = '画像を選択してください';
+    } else if (!allReady) {
+      floatingStatus.textContent = `処理中 (${readyCount}/${count}枚)...`;
+    } else {
+      floatingStatus.textContent = `${count}枚完了（${formatBytes(beforeSum)} → ${formatBytes(afterSum)}）`;
+    }
+  }
+
+  function renderItemCard(item) {
+    let el = document.getElementById(`card-${item.id}`);
+    const idx = state.items.findIndex((x) => x.id === item.id);
+    if (idx === -1) return;
+
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'file-item';
+      el.id = `card-${item.id}`;
+      fileList.appendChild(el);
+    }
+
+    const extLabel = state.format === 'webp' ? '.webp' : '.jpg';
+    const previewSrc = item.outUrl || item.origUrl;
+    const spec = getTargetDimensions(item.origW, item.origH);
+    const isCropMode = spec.mode === 'crop';
+
+    let diffHtml = '<span>変換中...</span>';
+    if (!item.processing && item.outBlob) {
+      const pct = Math.round((1 - item.outBlob.size / item.file.size) * 100);
+      const badgeClass = pct >= 0 ? 'ratio-badge' : 'ratio-badge warn';
+      const pctText = pct >= 0 ? `-${pct}%` : `+${Math.abs(pct)}%`;
+      diffHtml = `
+        <span class="size-diff">${formatBytes(item.file.size)} → ${formatBytes(item.outBlob.size)}</span>
+        <span class="${badgeClass}">${pctText}</span>
+        <span>(${item.outW}×${item.outH} / Q:${item.usedQuality})</span>
+      `;
+    }
+
+    const currentQ = item.customQuality !== null ? item.customQuality : state.quality;
+
+    el.innerHTML = `
+      <div class="thumb-box" data-action="compare" data-id="${item.id}" title="タップでビフォーアフター比較">
+        <img src="${previewSrc}" alt="">
+        <span class="thumb-tag">${item.origW}×${item.origH}</span>
+      </div>
+      <div class="item-body">
+        <div class="name-row">
+          <input type="text" class="name-input" value="${item.baseName.replace(/"/g, '&quot;')}" data-action="rename" data-id="${item.id}" placeholder="ファイル名">
+          <span class="ext-badge">${extLabel}</span>
+        </div>
+        <div class="meta-row">${diffHtml}</div>
+        <div class="item-actions">
+          ${isCropMode ? `<button type="button" class="btn btn-ghost btn-sm" data-action="trim" data-id="${item.id}">✂️ トリミング調整</button>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" data-action="compare" data-id="${item.id}" ${item.outBlob ? '' : 'disabled'}>🔍 画質比較</button>
+          <label class="q-mini" title="この画像だけ個別に品質を指定">
+            個別Q:
+            <input type="number" min="1" max="100" value="${currentQ}" data-action="item-q" data-id="${item.id}">
+          </label>
+          <button type="button" class="btn btn-primary btn-sm" data-action="save-one" data-id="${item.id}" ${item.outBlob ? '' : 'disabled'}>保存</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="remove" data-id="${item.id}" aria-label="削除">✕</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function rebuildListDOM() {
+    fileList.innerHTML = '';
+    if (state.items.length === 0) {
+      fileList.innerHTML = `
+        <div class="empty-state">
+          左（または上）の枠から画像を選択すると、<br>
+          自動で <strong>900×506</strong> への比率調整・変換・圧縮が実行されます。<br>
+          構図がズレた画像だけ「トリミング調整」で指ドラッグ微調整できます。
+        </div>
+      `;
+      updateStats();
+      return;
+    }
+    state.items.forEach((it) => renderItemCard(it));
+    updateStats();
+  }
+
+  async function addFiles(files) {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (list.length === 0) return;
+
+    if (state.items.length === 0) {
+      fileList.innerHTML = '';
+    }
+
+    const newItems = [];
+    for (const file of list) {
+      const origUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = reject;
+        image.src = origUrl;
+      });
+      const item = {
+        id: Math.random().toString(36).slice(2, 10),
+        file,
+        img,
+        origUrl,
+        origW: img.naturalWidth,
+        origH: img.naturalHeight,
+        baseName: stripExt(file.name),
+        customQuality: null,
+        crop: { zoom: 1, offsetX: 0, offsetY: 0 },
+        outBlob: null,
+        outUrl: null,
+        outW: 0,
+        outH: 0,
+        usedQuality: state.quality,
+        processing: true
+      };
+      state.items.push(item);
+      newItems.push(item);
+      renderItemCard(item);
+    }
+
+    updateStats();
+    for (const item of newItems) {
+      await processSingleItem(item);
+    }
+  }
+
+  // Event Listeners: File Input & Dropzone
+  dropzone.addEventListener('click', () => fileInput.click());
+  addMoreBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files.length) {
+      addFiles(e.target.files);
+      fileInput.value = '';
+    }
+  });
+
+  ['dragenter', 'dragover'].forEach((ev) => {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((ev) => {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.files) {
+      addFiles(e.dataTransfer.files);
+    }
+  });
+
+  // Format switch
+  document.getElementById('formatGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    document.querySelectorAll('#formatGroup .seg-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.format = btn.dataset.format;
+    processAllItems();
+  });
+
+  // Size preset
+  sizePreset.addEventListener('change', () => {
+    state.sizePreset = sizePreset.value;
+    customSizeRow.style.display = state.sizePreset === 'custom' ? 'grid' : 'none';
+    processAllItems();
+  });
+  customWInput.addEventListener('change', () => {
+    state.customW = parseInt(customWInput.value, 10) || 900;
+    if (state.sizePreset === 'custom') processAllItems();
+  });
+  customHInput.addEventListener('change', () => {
+    state.customH = parseInt(customHInput.value, 10) || 506;
+    if (state.sizePreset === 'custom') processAllItems();
+  });
+
+  // Quality presets & slider
+  document.getElementById('qualityPresetGroup').addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    document.querySelectorAll('#qualityPresetGroup .seg-btn').forEach((b) => b.classList.remove('active'));
+    btn.classList.add('active');
+    const q = parseInt(btn.dataset.q, 10);
+    state.quality = q;
+    qualityRange.value = q;
+    qualityVal.textContent = `${q}%`;
+    state.items.forEach((it) => (it.customQuality = null));
+    processAllItems();
+  });
+
+  qualityRange.addEventListener('input', () => {
+    const q = parseInt(qualityRange.value, 10);
+    state.quality = q;
+    qualityVal.textContent = `${q}%`;
+    document.querySelectorAll('#qualityPresetGroup .seg-btn').forEach((b) => {
+      b.classList.toggle('active', parseInt(b.dataset.q, 10) === q);
+    });
+  });
+  qualityRange.addEventListener('change', () => {
+    state.items.forEach((it) => (it.customQuality = null));
+    processAllItems();
+  });
+
+  // Target size
+  targetSizeEnable.addEventListener('change', () => {
+    state.targetSizeEnable = targetSizeEnable.checked;
+    targetSizeRow.style.display = state.targetSizeEnable ? 'block' : 'none';
+    processAllItems();
+  });
+  targetKbInput.addEventListener('change', () => {
+    state.targetKb = parseInt(targetKbInput.value, 10) || 120;
+    if (state.targetSizeEnable) processAllItems();
+  });
+
+  // Advanced options
+  bgFillMode.addEventListener('change', () => {
+    state.bgFill = bgFillMode.value;
+    if (state.format === 'jpeg') processAllItems();
+  });
+  chromaMode.addEventListener('change', () => {
+    state.chroma = chromaMode.value;
+    if (state.format === 'jpeg') processAllItems();
+  });
+  smoothingRange.addEventListener('input', () => {
+    state.smoothing = parseInt(smoothingRange.value, 10);
+    smoothVal.textContent = state.smoothing;
+  });
+  smoothingRange.addEventListener('change', () => {
+    if (state.format === 'jpeg') processAllItems();
+  });
+  progressiveCheck.addEventListener('change', () => {
+    state.progressive = progressiveCheck.checked;
+    if (state.format === 'jpeg') processAllItems();
+  });
+  grayscaleCheck.addEventListener('change', () => {
+    state.grayscale = grayscaleCheck.checked;
+    processAllItems();
+  });
+  batchPrefix.addEventListener('input', () => {
+    state.batchPrefix = batchPrefix.value;
+  });
+
+  reprocessBtn.addEventListener('click', processAllItems);
+  clearAllBtn.addEventListener('click', () => {
+    state.items.forEach((it) => {
+      if (it.origUrl) URL.revokeObjectURL(it.origUrl);
+      if (it.outUrl) URL.revokeObjectURL(it.outUrl);
+    });
+    state.items = [];
+    rebuildListDOM();
+  });
+
+  // File list delegation
+  fileList.addEventListener('input', (e) => {
+    const target = e.target;
+    if (target.dataset.action === 'rename') {
+      const item = state.items.find((x) => x.id === target.dataset.id);
+      if (item) item.baseName = target.value;
+    }
+  });
+
+  fileList.addEventListener('change', (e) => {
+    const target = e.target;
+    if (target.dataset.action === 'item-q') {
+      const item = state.items.find((x) => x.id === target.dataset.id);
+      if (item) {
+        const val = Math.max(1, Math.min(100, parseInt(target.value, 10) || state.quality));
+        target.value = val;
+        item.customQuality = val;
+        processSingleItem(item);
+      }
+    }
+  });
+
+  fileList.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    if (action === 'rename' || action === 'item-q') return;
+
+    const id = btn.dataset.id;
+    const idx = state.items.findIndex((x) => x.id === id);
+    if (idx === -1) return;
+    const item = state.items[idx];
+
+    if (action === 'remove') {
+      if (item.origUrl) URL.revokeObjectURL(item.origUrl);
+      if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+      state.items.splice(idx, 1);
+      rebuildListDOM();
+    } else if (action === 'save-one') {
+      if (!item.outBlob) return;
+      const filename = getOutputFilename(item, idx);
+      triggerDownload(item.outBlob, filename);
+    } else if (action === 'trim') {
+      openTrimModal(item);
+    } else if (action === 'compare') {
+      if (item.outBlob) openCompareModal(item);
+    }
+  });
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  // ZIP Download
+  async function downloadAllAsZip() {
+    if (state.items.length === 0 || typeof JSZip === 'undefined') return;
+    downloadZipBtn.disabled = true;
+    floatingZipBtn.disabled = true;
+    floatingStatus.textContent = 'ZIPファイルを生成中...';
+
+    try {
+      const zip = new JSZip();
+      const usedNames = new Set();
+
+      state.items.forEach((item, idx) => {
+        if (!item.outBlob) return;
+        let fname = getOutputFilename(item, idx);
+        // Prevent duplicate names inside ZIP
+        if (usedNames.has(fname)) {
+          const dotIdx = fname.lastIndexOf('.');
+          const base = fname.slice(0, dotIdx);
+          const ext = fname.slice(dotIdx);
+          let counter = 2;
+          while (usedNames.has(`${base}_${counter}${ext}`)) counter++;
+          fname = `${base}_${counter}${ext}`;
+        }
+        usedNames.add(fname);
+        zip.file(fname, item.outBlob);
+      });
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const ts = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      triggerDownload(zipBlob, `optimized_images_${ts}.zip`);
+    } finally {
+      updateStats();
+    }
+  }
+
+  downloadZipBtn.addEventListener('click', downloadAllAsZip);
+  floatingZipBtn.addEventListener('click', downloadAllAsZip);
+
+  // ==========================================
+  // Trim Modal Logic
+  // ==========================================
+  const trimModal = document.getElementById('trimModal');
+  const cropCanvas = document.getElementById('cropCanvas');
+  const cropCtx = cropCanvas.getContext('2d');
+  const cropZoomRange = document.getElementById('cropZoomRange');
+  const cropZoomVal = document.getElementById('cropZoomVal');
+
+  let activeTrimItem = null;
+  let tempCrop = { zoom: 1, offsetX: 0, offsetY: 0 };
+  let isDraggingCrop = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let startOffsetX = 0;
+  let startOffsetY = 0;
+
+  function drawTrimPreview() {
+    if (!activeTrimItem) return;
+    const spec = getTargetDimensions(activeTrimItem.origW, activeTrimItem.origH);
+    cropCanvas.width = spec.w;
+    cropCanvas.height = spec.h;
+
+    cropCtx.fillStyle = state.bgFill;
+    cropCtx.fillRect(0, 0, cropCanvas.width, cropCanvas.height);
+
+    const baseScale = Math.max(cropCanvas.width / activeTrimItem.origW, cropCanvas.height / activeTrimItem.origH);
+    const scale = baseScale * tempCrop.zoom;
+    const drawW = activeTrimItem.origW * scale;
+    const drawH = activeTrimItem.origH * scale;
+    const maxShiftX = Math.max(0, (drawW - cropCanvas.width) / 2);
+    const maxShiftY = Math.max(0, (drawH - cropCanvas.height) / 2);
+
+    const dx = (cropCanvas.width - drawW) / 2 + tempCrop.offsetX * maxShiftX;
+    const dy = (cropCanvas.height - drawH) / 2 + tempCrop.offsetY * maxShiftY;
+
+    cropCtx.drawImage(activeTrimItem.img, dx, dy, drawW, drawH);
+
+    // Rule of thirds guide grid
+    cropCtx.strokeStyle = 'rgba(255,255,255,0.28)';
+    cropCtx.lineWidth = 1;
+    cropCtx.beginPath();
+    cropCtx.moveTo(cropCanvas.width / 3, 0);
+    cropCtx.lineTo(cropCanvas.width / 3, cropCanvas.height);
+    cropCtx.moveTo((cropCanvas.width * 2) / 3, 0);
+    cropCtx.lineTo((cropCanvas.width * 2) / 3, cropCanvas.height);
+    cropCtx.moveTo(0, cropCanvas.height / 3);
+    cropCtx.lineTo(cropCanvas.width, cropCanvas.height / 3);
+    cropCtx.moveTo(0, (cropCanvas.height * 2) / 3);
+    cropCtx.lineTo(cropCanvas.width, (cropCanvas.height * 2) / 3);
+    cropCtx.stroke();
+  }
+
+  function openTrimModal(item) {
+    activeTrimItem = item;
+    tempCrop = { ...item.crop };
+    cropZoomRange.value = tempCrop.zoom;
+    cropZoomVal.textContent = `${tempCrop.zoom.toFixed(2)}x`;
+    trimModal.classList.add('open');
+    drawTrimPreview();
+  }
+
+  cropZoomRange.addEventListener('input', () => {
+    tempCrop.zoom = parseFloat(cropZoomRange.value) || 1;
+    cropZoomVal.textContent = `${tempCrop.zoom.toFixed(2)}x`;
+    drawTrimPreview();
+  });
+
+  cropCanvas.addEventListener('pointerdown', (e) => {
+    isDraggingCrop = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    startOffsetX = tempCrop.offsetX;
+    startOffsetY = tempCrop.offsetY;
+    cropCanvas.setPointerCapture(e.pointerId);
+  });
+
+  cropCanvas.addEventListener('pointermove', (e) => {
+    if (!isDraggingCrop || !activeTrimItem) return;
+    const rect = cropCanvas.getBoundingClientRect();
+    const scaleX = cropCanvas.width / rect.width;
+    const scaleY = cropCanvas.height / rect.height;
+    const deltaCanvasX = (e.clientX - dragStartX) * scaleX;
+    const deltaCanvasY = (e.clientY - dragStartY) * scaleY;
+
+    const baseScale = Math.max(cropCanvas.width / activeTrimItem.origW, cropCanvas.height / activeTrimItem.origH);
+    const scale = baseScale * tempCrop.zoom;
+    const drawW = activeTrimItem.origW * scale;
+    const drawH = activeTrimItem.origH * scale;
+    const maxShiftX = Math.max(0, (drawW - cropCanvas.width) / 2);
+    const maxShiftY = Math.max(0, (drawH - cropCanvas.height) / 2);
+
+    if (maxShiftX > 0) {
+      tempCrop.offsetX = Math.max(-1, Math.min(1, startOffsetX + deltaCanvasX / maxShiftX));
+    }
+    if (maxShiftY > 0) {
+      tempCrop.offsetY = Math.max(-1, Math.min(1, startOffsetY + deltaCanvasY / maxShiftY));
+    }
+    drawTrimPreview();
+  });
+
+  cropCanvas.addEventListener('pointerup', () => {
+    isDraggingCrop = false;
+  });
+
+  document.getElementById('resetCropBtn').addEventListener('click', () => {
+    tempCrop = { zoom: 1, offsetX: 0, offsetY: 0 };
+    cropZoomRange.value = 1;
+    cropZoomVal.textContent = '1.00x';
+    drawTrimPreview();
+  });
+
+  document.getElementById('closeTrimBtn').addEventListener('click', () => {
+    trimModal.classList.remove('open');
+    activeTrimItem = null;
+  });
+
+  document.getElementById('applyCropBtn').addEventListener('click', async () => {
+    if (!activeTrimItem) return;
+    const target = activeTrimItem;
+    target.crop = { ...tempCrop };
+    trimModal.classList.remove('open');
+    activeTrimItem = null;
+    await processSingleItem(target);
+  });
+
+  // ==========================================
+  // Compare Modal Logic
+  // ==========================================
+  const compareModal = document.getElementById('compareModal');
+  const compareWrap = document.getElementById('compareWrap');
+  const cmpBeforeImg = document.getElementById('cmpBeforeImg');
+  const cmpAfterImg = document.getElementById('cmpAfterImg');
+  const cmpOverlay = document.getElementById('cmpOverlay');
+  const cmpDivider = document.getElementById('cmpDivider');
+  let isSlidingCmp = false;
+
+  function setComparePos(ratio) {
+    const pct = Math.max(0, Math.min(100, ratio * 100));
+    cmpOverlay.style.width = `${pct}%`;
+    cmpDivider.style.left = `${pct}%`;
+  }
+
+  function openCompareModal(item) {
+    // Render uncompressed preview at same crop/size for exact pixel comparison
+    const spec = getTargetDimensions(item.origW, item.origH);
+    const refCanvas = renderToCanvas(item, spec);
+    cmpBeforeImg.src = refCanvas.toDataURL('image/png');
+    cmpAfterImg.src = item.outUrl;
+
+    document.getElementById('cmpBeforeLabel').textContent = `元画像（${formatBytes(item.file.size)}）`;
+    document.getElementById('cmpAfterLabel').textContent = `圧縮後（${formatBytes(item.outBlob.size)} / Q:${item.usedQuality}）`;
+
+    setComparePos(0.5);
+    compareModal.classList.add('open');
+  }
+
+  function updateCompareFromEvent(e) {
+    const rect = compareWrap.getBoundingClientRect();
+    const ratio = (e.clientX - rect.left) / rect.width;
+    setComparePos(ratio);
+  }
+
+  compareWrap.addEventListener('pointerdown', (e) => {
+    isSlidingCmp = true;
+    compareWrap.setPointerCapture(e.pointerId);
+    updateCompareFromEvent(e);
+  });
+  compareWrap.addEventListener('pointermove', (e) => {
+    if (isSlidingCmp) updateCompareFromEvent(e);
+  });
+  compareWrap.addEventListener('pointerup', () => {
+    isSlidingCmp = false;
+  });
+
+  document.getElementById('closeCompareBtn').addEventListener('click', () => compareModal.classList.remove('open'));
+  document.getElementById('closeCompareBtn2').addEventListener('click', () => compareModal.classList.remove('open'));
+</script>
+</body>
+</html>
