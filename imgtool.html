@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>AI画像リサイズ・一括最適化ツール（JPG / WebP変換・900×506対応）</title>
-<meta name="description" content="PNGやAI生成画像を900×506へ一括リサイズ・トリミングし、JPG（MozJPEG）やWebPへ高品質・高圧縮で変換できるブラウザ完結型Webツール。目標KB指定やビフォーアフター比較に対応。">
+<title>AI画像リサイズ・一括最適化ツール（JPG / WebP WASM完全対応・900×506）</title>
+<meta name="description" content="PNGやAI生成画像を900×506へ一括リサイズ・トリミングし、JPG（MozJPEG）やWebP（libwebp WASM）へiPhone/PCブラウザ内で高品質・高圧縮変換できるWebツール。">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
 <style>
   :root {
@@ -86,8 +86,31 @@
     height: 8px;
     border-radius: 50%;
     background: var(--warn);
+    flex-shrink: 0;
   }
   .dot.ready { background: var(--accent); }
+  .dot.error { background: var(--danger); }
+
+  .alert-banner {
+    max-width: 1120px;
+    margin: 12px auto 0;
+    padding: 0 16px;
+    display: none;
+  }
+  .alert-banner.show { display: block; }
+  .alert-inner {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fecaca;
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
 
   main {
     max-width: 1120px;
@@ -382,6 +405,10 @@
     background: rgba(245, 158, 11, 0.2);
     color: #fbbf24;
   }
+  .error-text {
+    color: #fca5a5;
+    font-weight: 600;
+  }
   .item-actions {
     display: flex;
     flex-wrap: wrap;
@@ -434,7 +461,7 @@
     color: #e2e8f0;
   }
 
-  /* Bottom floating bar for mobile/desktop quick action */
+  /* Bottom floating bar */
   .floating-bar {
     position: fixed;
     left: 0;
@@ -506,7 +533,7 @@
   }
   #cropCanvas:active { cursor: grabbing; }
 
-  /* Compare slider */
+  /* Compare slider (clip-path pixel-aligned) */
   .compare-wrap {
     position: relative;
     width: 100%;
@@ -518,29 +545,28 @@
     border: 1px solid var(--border);
     user-select: none;
     touch-action: none;
+    --cmp-pos: 50%;
   }
   .compare-base {
     display: block;
     width: 100%;
     height: auto;
   }
-  .compare-overlay {
+  .compare-before {
     position: absolute;
     inset: 0;
-    overflow: hidden;
-    width: 50%;
-  }
-  .compare-overlay img {
-    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    clip-path: inset(0 calc(100% - var(--cmp-pos)) 0 0);
+    -webkit-clip-path: inset(0 calc(100% - var(--cmp-pos)) 0 0);
+    pointer-events: none;
   }
   .compare-divider {
     position: absolute;
     top: 0;
     bottom: 0;
-    left: 50%;
+    left: var(--cmp-pos);
     width: 2px;
     background: #38bdf8;
     box-shadow: 0 0 8px rgba(0,0,0,0.8);
@@ -577,9 +603,9 @@
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h1>AI画像リサイズ・一括圧縮ツール</h1>
-          <span class="brand-badge">900×506 / JPG &amp; WebP</span>
+          <span class="brand-badge">900×506 / JPG &amp; WebP WASM</span>
         </div>
-        <p class="subtitle">PNGの自動トリミング・サイズ統一・高度な軽量化をブラウザ内完結（サーバー送信なし）</p>
+        <p class="subtitle">PNG・JPGの自動トリミング・サイズ統一・高度な軽量化をiPhone/PCブラウザ内で完結（サーバー送信なし）</p>
       </div>
     </div>
     <div class="engine-status" id="engineStatus">
@@ -588,6 +614,13 @@
     </div>
   </div>
 </header>
+
+<div class="alert-banner" id="alertBanner">
+  <div class="alert-inner">
+    <span id="alertMessage"></span>
+    <button type="button" class="btn btn-ghost btn-sm" id="retryEngineBtn">エンジン再読み込み</button>
+  </div>
+</div>
 
 <main>
   <!-- Left Panel: Settings -->
@@ -605,7 +638,7 @@
       <div class="control-label">出力形式</div>
       <div class="seg-group" id="formatGroup">
         <button type="button" class="seg-btn active" data-format="jpeg">JPG（MozJPEG）</button>
-        <button type="button" class="seg-btn" data-format="webp">WebP（超軽量）</button>
+        <button type="button" class="seg-btn" data-format="webp">WebP（libwebp）</button>
       </div>
     </div>
 
@@ -664,39 +697,49 @@
     <details class="advanced-box">
       <summary>高度な圧縮・変換オプション</summary>
       <div class="adv-inner">
-        <div>
+        <div id="webpEffortGroup" style="display:none;">
           <div class="control-label">
-            <span>透過PNGの背景色（JPG変換時）</span>
+            <span>WebP圧縮レベル（高いほど軽量・処理やや長め）</span>
+            <span class="val-badge" id="webpMethodVal">4</span>
           </div>
-          <select id="bgFillMode">
-            <option value="#ffffff" selected>白背景（#FFFFFF）</option>
-            <option value="#000000">黒背景（#000000）</option>
-            <option value="#0f172a">ダークネイビー（#0F172A）</option>
-          </select>
+          <input type="range" id="webpMethodRange" min="0" max="6" value="4">
         </div>
 
-        <div>
-          <div class="control-label">
-            <span>クロマサブサンプリング（MozJPEG）</span>
+        <div id="jpgOnlyOptions">
+          <div style="margin-bottom:10px;">
+            <div class="control-label">
+              <span>透過PNGの背景色（JPG変換時）</span>
+            </div>
+            <select id="bgFillMode">
+              <option value="#ffffff" selected>白背景（#FFFFFF）</option>
+              <option value="#000000">黒背景（#000000）</option>
+              <option value="#0f172a">ダークネイビー（#0F172A）</option>
+            </select>
           </div>
-          <select id="chromaMode">
-            <option value="420" selected>4:2:0（高圧縮・Web標準）</option>
-            <option value="444">4:4:4（色のにじみ防止・赤字や図表向け）</option>
-          </select>
-        </div>
 
-        <div>
-          <div class="control-label">
-            <span>ノイズ平滑化（容量をさらに削減）</span>
-            <span class="val-badge" id="smoothVal">0</span>
+          <div style="margin-bottom:10px;">
+            <div class="control-label">
+              <span>クロマサブサンプリング（MozJPEG）</span>
+            </div>
+            <select id="chromaMode">
+              <option value="420" selected>4:2:0（高圧縮・Web標準）</option>
+              <option value="444">4:4:4（色のにじみ防止・赤字や図表向け）</option>
+            </select>
           </div>
-          <input type="range" id="smoothingRange" min="0" max="40" value="0">
-        </div>
 
-        <label class="inline-check">
-          <input type="checkbox" id="progressiveCheck" checked>
-          <span>プログレッシブJPEG有効化（表示体感高速化）</span>
-        </label>
+          <div style="margin-bottom:10px;">
+            <div class="control-label">
+              <span>ノイズ平滑化（容量をさらに削減）</span>
+              <span class="val-badge" id="smoothVal">0</span>
+            </div>
+            <input type="range" id="smoothingRange" min="0" max="40" value="0">
+          </div>
+
+          <label class="inline-check">
+            <input type="checkbox" id="progressiveCheck" checked>
+            <span>プログレッシブJPEG有効化（表示体感高速化）</span>
+          </label>
+        </div>
 
         <label class="inline-check">
           <input type="checkbox" id="grayscaleCheck">
@@ -742,12 +785,12 @@
 <section class="guide-section">
   <div class="guide-grid">
     <div class="guide-card">
-      <h3>16:9の微妙なズレを自動統一</h3>
-      AI生成画像で起きがちな「1024×576」や微妙に比率が違うPNGも、中央基準で自動トリミングし指定サイズ（初期値900×506）へ一括整形します。
+      <h3>iPhoneでも確実に軽量WebP変換</h3>
+      iOSブラウザ標準機能のWebP書き出し非対応（PNG肥大化）を回避するため、libwebp WebAssemblyを直接内蔵。iPhone Safari / Chromeでも確実に高圧縮WebPを出力します。
     </div>
     <div class="guide-card">
-      <h3>MozJPEG &amp; 目標KB自動探索</h3>
-      ブラウザ内で動くMozJPEGエンコーダと二分探索により、品質スライダーでの手動調整はもちろん「120KB以下」などの容量指定にも対応します。
+      <h3>16:9の微妙なズレを自動統一</h3>
+      AI生成画像で起きがちな「1024×576」や微妙に比率が違うPNGも、中央基準で自動トリミングし指定サイズ（初期値900×506）へ一括整形します。
     </div>
     <div class="guide-card">
       <h3>完全ローカル処理でプライバシー安全</h3>
@@ -806,9 +849,7 @@
     </div>
     <div class="compare-wrap" id="compareWrap">
       <img class="compare-base" id="cmpAfterImg" alt="圧縮後">
-      <div class="compare-overlay" id="cmpOverlay">
-        <img id="cmpBeforeImg" alt="元画像">
-      </div>
+      <img class="compare-before" id="cmpBeforeImg" alt="元画像">
       <div class="compare-divider" id="cmpDivider">
         <div class="compare-handle">◀ 比較 ▶</div>
       </div>
@@ -820,30 +861,228 @@
 </div>
 
 <script type="module">
-  // MozJPEG WASM loader (@jsquash/jpeg) with automatic Canvas fallback
-  let mozEncode = null;
+  // ==========================================================
+  // WASM Codec Manager (MozJPEG + libwebp WASM with iOS fix)
+  // ==========================================================
   const engineDot = document.getElementById('engineDot');
   const engineText = document.getElementById('engineText');
+  const alertBanner = document.getElementById('alertBanner');
+  const alertMessage = document.getElementById('alertMessage');
+  const retryEngineBtn = document.getElementById('retryEngineBtn');
 
-  (async () => {
+  const codecState = {
+    jpegEncode: null,
+    jpegReady: false,
+    jpegPromise: null,
+    webpEncode: null,
+    webpReady: false,
+    webpPromise: null,
+    nativeWebpEncode: false
+  };
+
+  function showBanner(msg) {
+    alertMessage.textContent = msg;
+    alertBanner.classList.add('show');
+  }
+  function hideBanner() {
+    alertBanner.classList.remove('show');
+  }
+
+  function isWebpBytes(buf) {
+    const u8 = new Uint8Array(buf);
+    return (
+      u8.length >= 12 &&
+      u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+      u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50
+    );
+  }
+
+  function isJpegBytes(buf) {
+    const u8 = new Uint8Array(buf);
+    return u8.length >= 3 && u8[0] === 0xFF && u8[1] === 0xD8 && u8[2] === 0xFF;
+  }
+
+  function createSmokeImageData() {
+    return new ImageData(new Uint8ClampedArray([
+      255, 0, 0, 255,   0, 255, 0, 255,
+      0, 0, 255, 255,   255, 255, 255, 255
+    ]), 2, 2);
+  }
+
+  async function detectNativeWebpEncode() {
     try {
-      const mod = await import('https://esm.sh/@jsquash/jpeg@1.4.0?bundle');
-      if (mod && typeof mod.encode === 'function') {
-        mozEncode = mod.encode;
-        engineDot.classList.add('ready');
-        engineText.textContent = 'MozJPEG WASM 稼働中';
-      } else {
-        throw new Error('encode not found');
-      }
-    } catch (e) {
-      engineDot.classList.add('ready');
-      engineText.textContent = '標準高速エンジン稼働中';
+      const c = document.createElement('canvas');
+      c.width = 2;
+      c.height = 2;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#3b82f6';
+      ctx.fillRect(0, 0, 2, 2);
+      const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/webp', 0.8));
+      if (!blob || blob.type !== 'image/webp') return false;
+      const buf = await blob.arrayBuffer();
+      return isWebpBytes(buf);
+    } catch (_) {
+      return false;
     }
+  }
+
+  function updateEngineBadge() {
+    const jpgLabel = codecState.jpegReady ? 'MozJPEG' : '標準JPG';
+    let webpLabel = 'WebP準備中';
+    if (codecState.webpReady) {
+      webpLabel = 'WebP WASM';
+    } else if (codecState.nativeWebpEncode) {
+      webpLabel = '標準WebP';
+    } else if (!codecState.webpPromise) {
+      webpLabel = 'WebP待機';
+    }
+
+    if (codecState.jpegReady && (codecState.webpReady || codecState.nativeWebpEncode)) {
+      engineDot.className = 'dot ready';
+      engineText.textContent = `${jpgLabel} + ${webpLabel} 稼働中`;
+    } else if (codecState.jpegReady || codecState.webpReady) {
+      engineDot.className = 'dot ready';
+      engineText.textContent = `${jpgLabel} / ${webpLabel}`;
+    } else {
+      engineDot.className = 'dot';
+      engineText.textContent = '圧縮エンジン読み込み中...';
+    }
+  }
+
+  async function loadJpegWasm() {
+    if (codecState.jpegReady && codecState.jpegEncode) return true;
+    if (codecState.jpegPromise) return codecState.jpegPromise;
+
+    const candidates = [
+      {
+        modUrl: 'https://esm.sh/@jsquash/jpeg@1.6.0/encode',
+        wasmBase: 'https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/codec/enc/'
+      },
+      {
+        modUrl: 'https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/encode/+esm',
+        wasmBase: 'https://cdn.jsdelivr.net/npm/@jsquash/jpeg@1.6.0/codec/enc/'
+      },
+      {
+        modUrl: 'https://esm.sh/@jsquash/jpeg@1.4.0',
+        wasmBase: null
+      }
+    ];
+
+    codecState.jpegPromise = (async () => {
+      const smoke = createSmokeImageData();
+      for (const c of candidates) {
+        try {
+          const mod = await import(c.modUrl);
+          const initFn = mod.init;
+          const encodeFn = typeof mod.default === 'function' ? mod.default : mod.encode;
+          if (typeof encodeFn !== 'function') continue;
+
+          if (typeof initFn === 'function' && c.wasmBase) {
+            await initFn(null, {
+              locateFile: (path) => c.wasmBase + String(path).split('/').pop()
+            });
+          }
+
+          const outBuf = await encodeFn(smoke, { quality: 75 });
+          if (outBuf && isJpegBytes(outBuf)) {
+            codecState.jpegEncode = encodeFn;
+            codecState.jpegReady = true;
+            updateEngineBadge();
+            return true;
+          }
+        } catch (err) {
+          console.warn('MozJPEG candidate failed:', c.modUrl, err);
+        }
+      }
+      codecState.jpegPromise = null;
+      updateEngineBadge();
+      return false;
+    })();
+
+    return codecState.jpegPromise;
+  }
+
+  async function loadWebpWasm() {
+    if (codecState.webpReady && codecState.webpEncode) return true;
+    if (codecState.webpPromise) return codecState.webpPromise;
+
+    const candidates = [
+      {
+        modUrl: 'https://esm.sh/@jsquash/webp@1.5.0/encode',
+        wasmBase: 'https://cdn.jsdelivr.net/npm/@jsquash/webp@1.5.0/codec/enc/'
+      },
+      {
+        modUrl: 'https://cdn.jsdelivr.net/npm/@jsquash/webp@1.5.0/encode/+esm',
+        wasmBase: 'https://cdn.jsdelivr.net/npm/@jsquash/webp@1.5.0/codec/enc/'
+      },
+      {
+        modUrl: 'https://esm.sh/@jsquash/webp@1.4.0/encode',
+        wasmBase: 'https://cdn.jsdelivr.net/npm/@jsquash/webp@1.4.0/codec/enc/'
+      },
+      {
+        modUrl: 'https://esm.sh/@jsquash/webp@1.4.0',
+        wasmBase: null
+      }
+    ];
+
+    codecState.webpPromise = (async () => {
+      const smoke = createSmokeImageData();
+      for (const c of candidates) {
+        try {
+          const mod = await import(c.modUrl);
+          const initFn = mod.init;
+          const encodeFn = typeof mod.default === 'function' ? mod.default : mod.encode;
+          if (typeof encodeFn !== 'function') continue;
+
+          if (typeof initFn === 'function' && c.wasmBase) {
+            await initFn(null, {
+              locateFile: (path) => c.wasmBase + String(path).split('/').pop()
+            });
+          }
+
+          const outBuf = await encodeFn(smoke, { quality: 75, method: 4 });
+          if (outBuf && isWebpBytes(outBuf)) {
+            codecState.webpEncode = encodeFn;
+            codecState.webpReady = true;
+            hideBanner();
+            updateEngineBadge();
+            return true;
+          }
+        } catch (err) {
+          console.warn('WebP WASM candidate failed:', c.modUrl, err);
+        }
+      }
+      codecState.webpPromise = null;
+      updateEngineBadge();
+      return false;
+    })();
+
+    return codecState.webpPromise;
+  }
+
+  // Kick off detection + WASM loading at startup
+  (async () => {
+    codecState.nativeWebpEncode = await detectNativeWebpEncode();
+    updateEngineBadge();
+    await loadJpegWasm();
+    await loadWebpWasm();
+    updateEngineBadge();
   })();
 
+  retryEngineBtn.addEventListener('click', async () => {
+    hideBanner();
+    engineDot.className = 'dot';
+    engineText.textContent = 'エンジン再読み込み中...';
+    await Promise.all([loadJpegWasm(), loadWebpWasm()]);
+    updateEngineBadge();
+    if (state.items.length > 0) processAllItems();
+  });
+
+  // ==========================================================
   // App State
+  // ==========================================================
   const state = {
-    items: [], // { id, file, img, origW, origH, baseName, customQuality, crop: { zoom, offsetX, offsetY }, outBlob, outUrl, outW, outH, usedQuality, processing }
+    items: [], // { id, file, img, origUrl, origW, origH, baseName, customQuality, crop: { zoom, offsetX, offsetY }, outBlob, outUrl, outW, outH, usedQuality, engineTag, errorMsg, processing }
     format: 'jpeg',
     sizePreset: '900x506',
     customW: 900,
@@ -855,6 +1094,7 @@
     chroma: '420',
     smoothing: 0,
     progressive: true,
+    webpMethod: 4,
     grayscale: false,
     batchPrefix: ''
   };
@@ -877,6 +1117,10 @@
   const smoothingRange = document.getElementById('smoothingRange');
   const smoothVal = document.getElementById('smoothVal');
   const progressiveCheck = document.getElementById('progressiveCheck');
+  const webpEffortGroup = document.getElementById('webpEffortGroup');
+  const jpgOnlyOptions = document.getElementById('jpgOnlyOptions');
+  const webpMethodRange = document.getElementById('webpMethodRange');
+  const webpMethodVal = document.getElementById('webpMethodVal');
   const grayscaleCheck = document.getElementById('grayscaleCheck');
   const batchPrefix = document.getElementById('batchPrefix');
   const reprocessBtn = document.getElementById('reprocessBtn');
@@ -920,18 +1164,15 @@
       const h = Math.max(16, Math.min(8000, parseInt(state.customH, 10) || 506));
       return { mode: 'crop', w, h };
     }
-    // default 900x506
     return { mode: 'crop', w: 900, h: 506 };
   }
 
-  // Render cropped/resized ImageData onto a canvas
   function renderToCanvas(item, targetSpec) {
     const canvas = document.createElement('canvas');
     canvas.width = targetSpec.w;
     canvas.height = targetSpec.h;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    // Fill background (essential for transparent PNG -> JPG)
     if (state.format === 'jpeg') {
       ctx.fillStyle = state.bgFill;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -949,7 +1190,6 @@
     if (targetSpec.mode === 'fit') {
       ctx.drawImage(item.img, 0, 0, canvas.width, canvas.height);
     } else {
-      // Cover crop with user zoom & offset (-1..1 normalized)
       const baseScale = Math.max(canvas.width / item.origW, canvas.height / item.origH);
       const zoom = item.crop.zoom || 1;
       const scale = baseScale * zoom;
@@ -967,93 +1207,137 @@
 
   async function encodeCanvasWithQuality(canvas, quality) {
     const q = Math.max(1, Math.min(100, Math.round(quality)));
-    if (state.format === 'jpeg' && mozEncode) {
-      const ctx = canvas.getContext('2d');
+
+    if (state.format === 'webp') {
+      if (!codecState.webpReady) {
+        await loadWebpWasm();
+      }
+      if (codecState.webpReady && codecState.webpEncode) {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const buf = await codecState.webpEncode(imgData, {
+          quality: q,
+          method: state.webpMethod
+        });
+        if (!buf || !isWebpBytes(buf)) {
+          throw new Error('WebPエンコード結果の検証に失敗しました');
+        }
+        return { blob: new Blob([buf], { type: 'image/webp' }), engineTag: 'WebP WASM' };
+      }
+
+      if (codecState.nativeWebpEncode) {
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', q / 100));
+        if (blob && blob.type === 'image/webp' && isWebpBytes(await blob.arrayBuffer())) {
+          return { blob, engineTag: '標準WebP' };
+        }
+      }
+
+      showBanner('WebP変換エンジン（WASM）の読み込みに失敗しました。通信環境をご確認のうえ「エンジン再読み込み」を押すか、JPG形式をご利用ください（PNG肥大化を防ぐため書き出しを停止しています）。');
+      throw new Error('WebP WASM未ロードのため変換を中止しました');
+    }
+
+    // JPEG encoding
+    if (!codecState.jpegReady && codecState.jpegPromise) {
+      await codecState.jpegPromise;
+    }
+    if (codecState.jpegReady && codecState.jpegEncode) {
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const subsampling = state.chroma === '444' ? 3 : 1; // 1 = 4:2:0, 3 = 4:4:4 in mozjpeg
+      const subsampling = state.chroma === '444' ? 3 : 1;
       const opts = {
         quality: q,
         progressive: state.progressive,
         smoothing: state.smoothing,
         chroma_subsample: subsampling
       };
-      const buf = await mozEncode(imgData, opts);
-      return new Blob([buf], { type: 'image/jpeg' });
+      const buf = await codecState.jpegEncode(imgData, opts);
+      return { blob: new Blob([buf], { type: 'image/jpeg' }), engineTag: 'MozJPEG' };
     }
 
-    const mime = state.format === 'webp' ? 'image/webp' : 'image/jpeg';
-    return new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), mime, q / 100);
-    });
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', q / 100));
+    return { blob, engineTag: '標準JPG' };
   }
 
   async function processSingleItem(item) {
     item.processing = true;
+    item.errorMsg = '';
     renderItemCard(item);
 
-    const spec = getTargetDimensions(item.origW, item.origH);
-    const canvas = renderToCanvas(item, spec);
-    const baseQ = item.customQuality !== null ? item.customQuality : state.quality;
+    try {
+      const spec = getTargetDimensions(item.origW, item.origH);
+      const canvas = renderToCanvas(item, spec);
+      const baseQ = item.customQuality !== null ? item.customQuality : state.quality;
 
-    let finalBlob = null;
-    let usedQ = baseQ;
+      let finalRes = null;
+      let usedQ = baseQ;
 
-    if (state.targetSizeEnable && item.customQuality === null) {
-      const limitBytes = Math.max(5 * 1024, (parseInt(state.targetKb, 10) || 120) * 1024);
-      // First check baseQ
-      let testBlob = await encodeCanvasWithQuality(canvas, baseQ);
-      if (testBlob.size <= limitBytes) {
-        finalBlob = testBlob;
-        usedQ = baseQ;
-      } else {
-        // Binary search between 5 and baseQ
-        let low = 5;
-        let high = baseQ;
-        let bestBlob = null;
-        let bestQ = 5;
-        for (let step = 0; step < 6; step++) {
-          const mid = Math.floor((low + high) / 2);
-          const b = await encodeCanvasWithQuality(canvas, mid);
-          if (b.size <= limitBytes) {
-            bestBlob = b;
-            bestQ = mid;
-            low = mid + 1;
+      if (state.targetSizeEnable && item.customQuality === null) {
+        const limitBytes = Math.max(5 * 1024, (parseInt(state.targetKb, 10) || 120) * 1024);
+        const firstRes = await encodeCanvasWithQuality(canvas, baseQ);
+        if (firstRes.blob.size <= limitBytes) {
+          finalRes = firstRes;
+          usedQ = baseQ;
+        } else {
+          let low = 5;
+          let high = baseQ;
+          let bestRes = null;
+          let bestQ = 5;
+          for (let step = 0; step < 6; step++) {
+            const mid = Math.floor((low + high) / 2);
+            const r = await encodeCanvasWithQuality(canvas, mid);
+            if (r.blob.size <= limitBytes) {
+              bestRes = r;
+              bestQ = mid;
+              low = mid + 1;
+            } else {
+              high = mid - 1;
+            }
+          }
+          if (bestRes) {
+            finalRes = bestRes;
+            usedQ = bestQ;
           } else {
-            high = mid - 1;
+            finalRes = await encodeCanvasWithQuality(canvas, 5);
+            usedQ = 5;
           }
         }
-        if (bestBlob) {
-          finalBlob = bestBlob;
-          usedQ = bestQ;
-        } else {
-          finalBlob = await encodeCanvasWithQuality(canvas, 5);
-          usedQ = 5;
-        }
+      } else {
+        finalRes = await encodeCanvasWithQuality(canvas, baseQ);
+        usedQ = baseQ;
       }
-    } else {
-      finalBlob = await encodeCanvasWithQuality(canvas, baseQ);
-      usedQ = baseQ;
+
+      if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+      item.outBlob = finalRes.blob;
+      item.outUrl = URL.createObjectURL(finalRes.blob);
+      item.outW = spec.w;
+      item.outH = spec.h;
+      item.usedQuality = usedQ;
+      item.engineTag = finalRes.engineTag;
+      item.errorMsg = '';
+    } catch (err) {
+      if (item.outUrl) URL.revokeObjectURL(item.outUrl);
+      item.outBlob = null;
+      item.outUrl = null;
+      item.errorMsg = err && err.message ? err.message : '変換エラー';
+    } finally {
+      item.processing = false;
+      renderItemCard(item);
+      updateStats();
     }
-
-    if (item.outUrl) URL.revokeObjectURL(item.outUrl);
-    item.outBlob = finalBlob;
-    item.outUrl = URL.createObjectURL(finalBlob);
-    item.outW = spec.w;
-    item.outH = spec.h;
-    item.usedQuality = usedQ;
-    item.processing = false;
-
-    renderItemCard(item);
-    updateStats();
   }
 
+  let processingRunId = 0;
   async function processAllItems() {
     if (state.items.length === 0) return;
+    const myRunId = ++processingRunId;
     floatingStatus.textContent = '変換・圧縮処理中...';
     for (const item of state.items) {
+      if (myRunId !== processingRunId) return;
       await processSingleItem(item);
     }
-    updateStats();
+    if (myRunId === processingRunId) {
+      updateStats();
+    }
   }
 
   function getOutputFilename(item, index) {
@@ -1073,11 +1357,14 @@
     let beforeSum = 0;
     let afterSum = 0;
     let readyCount = 0;
+    let errorCount = 0;
     state.items.forEach((it) => {
       beforeSum += it.file.size;
       if (it.outBlob) {
         afterSum += it.outBlob.size;
         readyCount++;
+      } else if (it.errorMsg) {
+        errorCount++;
       }
     });
 
@@ -1088,19 +1375,22 @@
     if (beforeSum > 0 && afterSum > 0) {
       savedPct = Math.round((1 - afterSum / beforeSum) * 100);
     }
-    document.getElementById('statSaved').textContent = `${savedPct > 0 ? '-' : ''}${Math.abs(savedPct)}%`;
+    const savedSign = savedPct >= 0 ? '-' : '+';
+    document.getElementById('statSaved').textContent = `${savedSign}${Math.abs(savedPct)}%`;
 
     const hasItems = count > 0;
-    const allReady = hasItems && readyCount === count;
+    const hasReady = readyCount > 0 && (readyCount + errorCount === count);
     reprocessBtn.disabled = !hasItems;
     clearAllBtn.disabled = !hasItems;
-    downloadZipBtn.disabled = !allReady;
-    floatingZipBtn.disabled = !allReady;
+    downloadZipBtn.disabled = !hasReady;
+    floatingZipBtn.disabled = !hasReady;
 
     if (!hasItems) {
       floatingStatus.textContent = '画像を選択してください';
-    } else if (!allReady) {
+    } else if (readyCount + errorCount < count) {
       floatingStatus.textContent = `処理中 (${readyCount}/${count}枚)...`;
+    } else if (errorCount > 0) {
+      floatingStatus.textContent = `一部エラー (${readyCount}/${count}枚成功)`;
     } else {
       floatingStatus.textContent = `${count}枚完了（${formatBytes(beforeSum)} → ${formatBytes(afterSum)}）`;
     }
@@ -1124,14 +1414,16 @@
     const isCropMode = spec.mode === 'crop';
 
     let diffHtml = '<span>変換中...</span>';
-    if (!item.processing && item.outBlob) {
+    if (!item.processing && item.errorMsg) {
+      diffHtml = `<span class="error-text">${item.errorMsg}</span>`;
+    } else if (!item.processing && item.outBlob) {
       const pct = Math.round((1 - item.outBlob.size / item.file.size) * 100);
       const badgeClass = pct >= 0 ? 'ratio-badge' : 'ratio-badge warn';
       const pctText = pct >= 0 ? `-${pct}%` : `+${Math.abs(pct)}%`;
       diffHtml = `
         <span class="size-diff">${formatBytes(item.file.size)} → ${formatBytes(item.outBlob.size)}</span>
         <span class="${badgeClass}">${pctText}</span>
-        <span>(${item.outW}×${item.outH} / Q:${item.usedQuality})</span>
+        <span>(${item.outW}×${item.outH} / Q:${item.usedQuality} / ${item.engineTag || ''})</span>
       `;
     }
 
@@ -1211,6 +1503,8 @@
         outW: 0,
         outH: 0,
         usedQuality: state.quality,
+        engineTag: '',
+        errorMsg: '',
         processing: true
       };
       state.items.push(item);
@@ -1224,7 +1518,7 @@
     }
   }
 
-  // Event Listeners: File Input & Dropzone
+  // Event Listeners
   dropzone.addEventListener('click', () => fileInput.click());
   addMoreBtn.addEventListener('click', () => fileInput.click());
   fileInput.addEventListener('change', (e) => {
@@ -1259,6 +1553,10 @@
     document.querySelectorAll('#formatGroup .seg-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
     state.format = btn.dataset.format;
+    const isWebp = state.format === 'webp';
+    webpEffortGroup.style.display = isWebp ? 'block' : 'none';
+    jpgOnlyOptions.style.display = isWebp ? 'none' : 'block';
+    hideBanner();
     processAllItems();
   });
 
@@ -1316,6 +1614,13 @@
   });
 
   // Advanced options
+  webpMethodRange.addEventListener('input', () => {
+    state.webpMethod = parseInt(webpMethodRange.value, 10);
+    webpMethodVal.textContent = state.webpMethod;
+  });
+  webpMethodRange.addEventListener('change', () => {
+    if (state.format === 'webp') processAllItems();
+  });
   bgFillMode.addEventListener('change', () => {
     state.bgFill = bgFillMode.value;
     if (state.format === 'jpeg') processAllItems();
@@ -1345,6 +1650,7 @@
 
   reprocessBtn.addEventListener('click', processAllItems);
   clearAllBtn.addEventListener('click', () => {
+    processingRunId++;
     state.items.forEach((it) => {
       if (it.origUrl) URL.revokeObjectURL(it.origUrl);
       if (it.outUrl) URL.revokeObjectURL(it.outUrl);
@@ -1415,7 +1721,8 @@
 
   // ZIP Download
   async function downloadAllAsZip() {
-    if (state.items.length === 0 || typeof JSZip === 'undefined') return;
+    const readyItems = state.items.filter((it) => it.outBlob);
+    if (readyItems.length === 0 || typeof JSZip === 'undefined') return;
     downloadZipBtn.disabled = true;
     floatingZipBtn.disabled = true;
     floatingStatus.textContent = 'ZIPファイルを生成中...';
@@ -1427,7 +1734,6 @@
       state.items.forEach((item, idx) => {
         if (!item.outBlob) return;
         let fname = getOutputFilename(item, idx);
-        // Prevent duplicate names inside ZIP
         if (usedNames.has(fname)) {
           const dotIdx = fname.lastIndexOf('.');
           const base = fname.slice(0, dotIdx);
@@ -1489,7 +1795,6 @@
 
     cropCtx.drawImage(activeTrimItem.img, dx, dy, drawW, drawH);
 
-    // Rule of thirds guide grid
     cropCtx.strokeStyle = 'rgba(255,255,255,0.28)';
     cropCtx.lineWidth = 1;
     cropCtx.beginPath();
@@ -1578,31 +1883,27 @@
   });
 
   // ==========================================
-  // Compare Modal Logic
+  // Compare Modal Logic (pixel-aligned clip-path)
   // ==========================================
   const compareModal = document.getElementById('compareModal');
   const compareWrap = document.getElementById('compareWrap');
   const cmpBeforeImg = document.getElementById('cmpBeforeImg');
   const cmpAfterImg = document.getElementById('cmpAfterImg');
-  const cmpOverlay = document.getElementById('cmpOverlay');
-  const cmpDivider = document.getElementById('cmpDivider');
   let isSlidingCmp = false;
 
   function setComparePos(ratio) {
     const pct = Math.max(0, Math.min(100, ratio * 100));
-    cmpOverlay.style.width = `${pct}%`;
-    cmpDivider.style.left = `${pct}%`;
+    compareWrap.style.setProperty('--cmp-pos', `${pct}%`);
   }
 
   function openCompareModal(item) {
-    // Render uncompressed preview at same crop/size for exact pixel comparison
     const spec = getTargetDimensions(item.origW, item.origH);
     const refCanvas = renderToCanvas(item, spec);
     cmpBeforeImg.src = refCanvas.toDataURL('image/png');
     cmpAfterImg.src = item.outUrl;
 
     document.getElementById('cmpBeforeLabel').textContent = `元画像（${formatBytes(item.file.size)}）`;
-    document.getElementById('cmpAfterLabel').textContent = `圧縮後（${formatBytes(item.outBlob.size)} / Q:${item.usedQuality}）`;
+    document.getElementById('cmpAfterLabel').textContent = `圧縮後（${formatBytes(item.outBlob.size)} / Q:${item.usedQuality} / ${item.engineTag || ''}）`;
 
     setComparePos(0.5);
     compareModal.classList.add('open');
