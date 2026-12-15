@@ -709,64 +709,215 @@ function decodePolyline(str) {
 // ============================================================================
 // 4. 外部ライブラリ不要の純粋JS ZIP展開・XML/JSONパーサ
 // ============================================================================
-async function extractZipEntries(arrayBuffer) {
-  const view = new DataView(arrayBuffer);
-  const len = arrayBuffer.byteLength;
-  let eocdOffset = -1;
-  const minSearch = Math.max(0, len - 65557);
-  for (let i = len - 22; i >= minSearch; i--) {
-    if (view.getUint32(i, true) === 0x06054b50) {
-      eocdOffset = i;
-      break;
+async function inflateRawBytes(compBytes) {
+  // ブラウザ標準 DecompressionStream を試し、失敗したら純粋JSインフレータへフォールバック
+  if (typeof DecompressionStream !== 'undefined') {
+    try {
+      const ds = new DecompressionStream('deflate-raw');
+      const stream = new Blob([compBytes]).stream().pipeThrough(ds);
+      const ab = await new Response(stream).arrayBuffer();
+      if (ab && ab.byteLength > 0) return new Uint8Array(ab);
+    } catch (e) {
+      // フォールバックへ進む
     }
   }
-  if (eocdOffset < 0) throw new Error('ZIPヘッダが見つかりません');
+  return pureJsInflateRaw(compBytes);
+}
 
-  const totalEntries = view.getUint16(eocdOffset + 10, true);
-  let cdOffset = view.getUint32(eocdOffset + 16, true);
+function pureJsInflateRaw(data) {
+  let pos = 0, bitBuf = 0, bitCnt = 0;
+  const out = [];
+
+  function readBits(n) {
+    while (bitCnt < n) {
+      if (pos >= data.length) throw new Error('EOF in deflate');
+      bitBuf |= data[pos++] << bitCnt;
+      bitCnt += 8;
+    }
+    const v = bitBuf & ((1 << n) - 1);
+    bitBuf >>>= n;
+    bitCnt -= n;
+    return v;
+  }
+
+  function buildTable(lengths, maxBits) {
+    const counts = new Int32Array(maxBits + 1);
+    for (let i = 0; i < lengths.length; i++) counts[lengths[i]]++;
+    counts[0] = 0;
+    const offsets = new Int32Array(maxBits + 1);
+    let code = 0;
+    for (let bits = 1; bits <= maxBits; bits++) {
+      code = (code + counts[bits - 1]) << 1;
+      offsets[bits] = code;
+    }
+    const table = new Map();
+    for (let sym = 0; sym < lengths.length; sym++) {
+      const len = lengths[sym];
+      if (len > 0) {
+        table.set((len << 16) | offsets[len], sym);
+        offsets[len]++;
+      }
+    }
+    return table;
+  }
+
+  function decodeSym(table, maxBits) {
+    let code = 0;
+    for (let len = 1; len <= maxBits; len++) {
+      code = (code << 1) | readBits(1);
+      const sym = table.get((len << 16) | code);
+      if (sym !== undefined) return sym;
+    }
+    throw new Error('Invalid huffman code');
+  }
+
+  const LEN_BASE = [3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258];
+  const LEN_EXT  = [0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0];
+  const DIST_BASE= [1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577];
+  const DIST_EXT = [0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13];
+  const CL_ORDER = [16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];
+
+  let bfinal = 0;
+  while (!bfinal) {
+    bfinal = readBits(1);
+    const btype = readBits(2);
+    if (btype === 0) {
+      bitBuf = 0; bitCnt = 0;
+      if (pos + 4 > data.length) throw new Error('EOF in stored block');
+      const len = data[pos] | (data[pos + 1] << 8);
+      pos += 4;
+      for (let i = 0; i < len; i++) out.push(data[pos++]);
+    } else if (btype === 1 || btype === 2) {
+      let litTable, distTable;
+      if (btype === 1) {
+        const lLen = new Uint8Array(288);
+        for (let i = 0; i <= 143; i++) lLen[i] = 8;
+        for (let i = 144; i <= 255; i++) lLen[i] = 9;
+        for (let i = 256; i <= 279; i++) lLen[i] = 7;
+        for (let i = 280; i <= 287; i++) lLen[i] = 8;
+        const dLen = new Uint8Array(32).fill(5);
+        litTable = buildTable(lLen, 9);
+        distTable = buildTable(dLen, 5);
+      } else {
+        const hlit = readBits(5) + 257;
+        const hdist = readBits(5) + 1;
+        const hclen = readBits(4) + 4;
+        const clLen = new Uint8Array(19);
+        for (let i = 0; i < hclen; i++) clLen[CL_ORDER[i]] = readBits(3);
+        const clTable = buildTable(clLen, 7);
+        const allLen = new Uint8Array(hlit + hdist);
+        let idx = 0;
+        while (idx < hlit + hdist) {
+          const sym = decodeSym(clTable, 7);
+          if (sym < 16) {
+            allLen[idx++] = sym;
+          } else if (sym === 16) {
+            const rep = readBits(2) + 3;
+            const prev = idx > 0 ? allLen[idx - 1] : 0;
+            for (let r = 0; r < rep; r++) allLen[idx++] = prev;
+          } else if (sym === 17) {
+            const rep = readBits(3) + 3;
+            for (let r = 0; r < rep; r++) allLen[idx++] = 0;
+          } else if (sym === 18) {
+            const rep = readBits(7) + 11;
+            for (let r = 0; r < rep; r++) allLen[idx++] = 0;
+          }
+        }
+        litTable = buildTable(allLen.slice(0, hlit), 15);
+        distTable = buildTable(allLen.slice(hlit), 15);
+      }
+
+      while (true) {
+        const sym = decodeSym(litTable, 15);
+        if (sym < 256) {
+          out.push(sym);
+        } else if (sym === 256) {
+          break;
+        } else {
+          const lIdx = sym - 257;
+          const length = LEN_BASE[lIdx] + readBits(LEN_EXT[lIdx]);
+          const dSym = decodeSym(distTable, 15);
+          const dist = DIST_BASE[dSym] + readBits(DIST_EXT[dSym]);
+          for (let k = 0; k < length; k++) {
+            out.push(out[out.length - dist]);
+          }
+        }
+      }
+    } else {
+      throw new Error('Invalid deflate block type');
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function extractZipEntries(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const view = new DataView(arrayBuffer);
+  const len = arrayBuffer.byteLength;
   const decoder = new TextDecoder('utf-8');
   const results = [];
 
-  for (let i = 0; i < totalEntries; i++) {
-    if (cdOffset + 46 > len) break;
-    if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+  // ローカルファイルヘッダ (0x04034b50) を直接スキャンして展開（ZIP64・オフセットズレ・データ記述子にも対応）
+  let p = 0;
+  while (p + 30 <= len) {
+    const sig = view.getUint32(p, true);
+    if (sig !== 0x04034b50) {
+      p++;
+      continue;
+    }
 
-    const method = view.getUint16(cdOffset + 10, true);
-    const compSize = view.getUint32(cdOffset + 20, true);
-    const fnLen = view.getUint16(cdOffset + 28, true);
-    const exLen = view.getUint16(cdOffset + 30, true);
-    const cmLen = view.getUint16(cdOffset + 32, true);
-    const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+    const flags = view.getUint16(p + 6, true);
+    const method = view.getUint16(p + 8, true);
+    let compSize = view.getUint32(p + 18, true);
+    const fnLen = view.getUint16(p + 26, true);
+    const exLen = view.getUint16(p + 28, true);
 
-    const fnBytes = new Uint8Array(arrayBuffer, cdOffset + 46, fnLen);
-    const fileName = decoder.decode(fnBytes);
-    cdOffset += 46 + fnLen + exLen + cmLen;
+    if (p + 30 + fnLen + exLen > len) break;
+    const fileName = decoder.decode(bytes.subarray(p + 30, p + 30 + fnLen));
+    const dataStart = p + 30 + fnLen + exLen;
 
-    if (fileName.endsWith('/') || compSize === 0) continue;
-    if (localHeaderOffset + 30 > len) continue;
-    if (view.getUint32(localHeaderOffset, true) !== 0x04034b50) continue;
-
-    const localFnLen = view.getUint16(localHeaderOffset + 26, true);
-    const localExLen = view.getUint16(localHeaderOffset + 28, true);
-    const dataStart = localHeaderOffset + 30 + localFnLen + localExLen;
-    if (dataStart + compSize > len) continue;
-
-    const compSlice = new Uint8Array(arrayBuffer, dataStart, compSize);
-    let rawBuf = null;
-    if (method === 0) {
-      rawBuf = compSlice.slice().buffer;
-    } else if (method === 8) {
-      if (typeof DecompressionStream === 'undefined') {
-        throw new Error('このブラウザはZIP展開(Deflate)に未対応です');
+    // データ記述子 (bit 3) ありで compSize == 0 の場合、次のシグネチャまで探索
+    if ((flags & 0x08) !== 0 && compSize === 0) {
+      let endScan = dataStart;
+      let foundEnd = false;
+      while (endScan + 4 <= len) {
+        if (view.getUint32(endScan, true) === 0x08074b50) {
+          compSize = endScan - dataStart;
+          foundEnd = true;
+          break;
+        }
+        if (view.getUint32(endScan, true) === 0x02014b50) {
+          compSize = endScan - dataStart;
+          foundEnd = true;
+          break;
+        }
+        endScan++;
       }
-      const ds = new DecompressionStream('deflate-raw');
-      const stream = new Blob([compSlice]).stream().pipeThrough(ds);
-      rawBuf = await new Response(stream).arrayBuffer();
+      if (!foundEnd) break;
     }
-    if (rawBuf) {
-      results.push({ name: fileName, buffer: rawBuf });
+
+    if (dataStart + compSize > len) break;
+
+    if (!fileName.endsWith('/') && compSize > 0) {
+      const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+      try {
+        let outBytes = null;
+        if (method === 0) {
+          outBytes = compSlice.slice();
+        } else if (method === 8) {
+          outBytes = await inflateRawBytes(compSlice);
+        }
+        if (outBytes && outBytes.byteLength > 0) {
+          results.push({ name: fileName, buffer: outBytes.buffer });
+        }
+      } catch (e) {
+        console.warn('エントリ展開スキップ:', fileName, e);
+      }
     }
+
+    p = dataStart + compSize;
   }
+
   return results;
 }
 
@@ -802,19 +953,35 @@ async function processBufferRecursive(buffer, fileName, stats, depth = 0) {
   }
 }
 
+function getPosListElements(root) {
+  const byNs = root.getElementsByTagNameNS ? root.getElementsByTagNameNS('*', 'posList') : [];
+  if (byNs && byNs.length > 0) return byNs;
+  const byGml = root.getElementsByTagName('gml:posList');
+  if (byGml && byGml.length > 0) return byGml;
+  return root.getElementsByTagName('posList');
+}
+
+function getElementsByLocalName(root, localName) {
+  if (root.getElementsByTagNameNS) {
+    const nsList = root.getElementsByTagNameNS('*', localName);
+    if (nsList && nsList.length > 0) return nsList;
+  }
+  return root.getElementsByTagName(localName);
+}
+
 function parseXmlGml(xmlText, fileName) {
-  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  const cleanText = xmlText.replace(/^﻿/, '');
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(cleanText, 'application/xml');
   let added = 0;
 
-  const cstNodes = doc.getElementsByTagName('Cstline');
+  const cstNodes = getElementsByLocalName(doc, 'Cstline');
   if (cstNodes && cstNodes.length > 0) {
     for (let i = 0; i < cstNodes.length; i++) {
       const node = cstNodes[i];
-      const tEl = node.getElementsByTagName('type')[0];
-      const lEl = node.getElementsByTagName('orgGILvl')[0];
-      const pEls = node.getElementsByTagName('gml:posList').length
-        ? node.getElementsByTagName('gml:posList')
-        : node.getElementsByTagName('posList');
+      const tEl = getElementsByLocalName(node, 'type')[0];
+      const lEl = getElementsByLocalName(node, 'orgGILvl')[0];
+      const pEls = getPosListElements(node);
 
       const segType = tEl ? tEl.textContent.trim() : '海岸線';
       const segLvl = lEl ? lEl.textContent.trim() : '2500';
@@ -830,9 +997,7 @@ function parseXmlGml(xmlText, fileName) {
     return added;
   }
 
-  const pNodes = doc.getElementsByTagName('gml:posList').length
-    ? doc.getElementsByTagName('gml:posList')
-    : doc.getElementsByTagName('posList');
+  const pNodes = getPosListElements(doc);
   for (let i = 0; i < pNodes.length; i++) {
     const coords = parsePosList(pNodes[i].textContent);
     if (coords.length >= 2) {
