@@ -18,8 +18,8 @@
     overflow: hidden;
   }
   .sidebar {
-    width: 365px;
-    min-width: 320px;
+    width: 375px;
+    min-width: 330px;
     background: #1e293b;
     border-right: 1px solid #334155;
     display: flex;
@@ -77,27 +77,55 @@
     font-weight: 600;
   }
   .drop-zone {
-    border: 2px dashed #475569;
+    border: 2px dashed #38bdf8;
     border-radius: 8px;
-    padding: 14px 10px;
+    padding: 13px 10px;
     text-align: center;
     cursor: pointer;
     transition: all 0.2s;
-    background: rgba(30, 41, 59, 0.5);
+    background: rgba(14, 165, 233, 0.08);
   }
   .drop-zone:hover, .drop-zone.dragover {
-    border-color: #38bdf8;
-    background: rgba(56, 189, 248, 0.1);
+    border-color: #7dd3fc;
+    background: rgba(56, 189, 248, 0.18);
   }
   .drop-zone-main {
     font-size: 12px;
-    font-weight: 600;
-    color: #e2e8f0;
+    font-weight: 700;
+    color: #f0f9ff;
   }
   .drop-zone-sub {
-    font-size: 10px;
-    color: #94a3b8;
+    font-size: 10.5px;
+    color: #7dd3fc;
     margin-top: 4px;
+    line-height: 1.4;
+  }
+  .progress-wrap {
+    display: none;
+    margin-top: 8px;
+    background: #1e293b;
+    border-radius: 6px;
+    padding: 7px 9px;
+    border: 1px solid #334155;
+  }
+  .progress-text {
+    font-size: 11px;
+    color: #38bdf8;
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+  .progress-bar-bg {
+    width: 100%;
+    height: 6px;
+    background: #0f172a;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: #38bdf8;
+    transition: width 0.15s;
   }
   .btn {
     display: inline-flex;
@@ -266,7 +294,7 @@
   }
 
   .file-list {
-    max-height: 82px;
+    max-height: 76px;
     overflow-y: auto;
     margin-top: 6px;
     display: flex;
@@ -307,21 +335,38 @@
 <aside class="sidebar">
   <div class="sidebar-header">
     <h1>🌊 海岸線GML結合・軽量化エディタ</h1>
-    <p>XML/ZIP一括結合・不要区間削除・Encoded Polyline出力</p>
+    <p>ZIP解凍不要・入れ子ZIP＆フォルダ一括結合・軽量JSON出力</p>
   </div>
 
   <div class="sidebar-body">
     <!-- 1. ファイル読込 -->
     <div class="card">
       <div class="card-title">
-        <span>1. GML / ZIP / JSON 読込</span>
+        <span>1. ZIP / フォルダ / XML 一括読込</span>
         <span class="badge" id="fileCountBadge">0 ファイル</span>
       </div>
       <div class="drop-zone" id="dropZone">
-        <div class="drop-zone-main">📁 ファイルをドロップ（複数・ZIP可）</div>
-        <div class="drop-zone-sub">FG-GML-*-Cstline-*.xml / .zip / 出力済み.json</div>
+        <div class="drop-zone-main">📦 ZIP・フォルダ・XMLをここにドロップ</div>
+        <div class="drop-zone-sub">
+          国土地理院のZIPは<strong>解凍不要</strong>でそのままOK！<br>
+          二重ZIP・複数ZIP・別々になった親フォルダ丸ごと対応
+        </div>
         <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
+        <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
       </div>
+
+      <div class="btn-grid-2" style="margin-top:7px;">
+        <button class="btn btn-primary btn-sm" id="btnPickFiles">📄 ZIP/XMLを選択</button>
+        <button class="btn btn-primary btn-sm" id="btnPickFolder">📂 フォルダごと選択</button>
+      </div>
+
+      <div class="progress-wrap" id="progressWrap">
+        <div class="progress-text" id="progressText">読み込み中...</div>
+        <div class="progress-bar-bg">
+          <div class="progress-bar-fill" id="progressBar"></div>
+        </div>
+      </div>
+
       <label class="checkbox-row">
         <input type="checkbox" id="chkAutoMergeOnLoad" checked>
         <span>読込時に繋がる区間を自動結合する</span>
@@ -494,7 +539,7 @@ map.on('mousemove', (e) => {
 });
 
 // ============================================================================
-// トースト通知
+// トースト通知・進捗バー
 // ============================================================================
 let toastTimer = null;
 function showToast(msg, isError = false) {
@@ -503,7 +548,16 @@ function showToast(msg, isError = false) {
   el.style.background = isError ? '#dc2626' : '#0284c7';
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+}
+
+function setProgress(visible, text = '', pct = 0) {
+  const wrap = document.getElementById('progressWrap');
+  wrap.style.display = visible ? 'block' : 'none';
+  if (visible) {
+    document.getElementById('progressText').textContent = text;
+    document.getElementById('progressBar').style.width = `${Math.min(100, Math.max(0, pct))}%`;
+  }
 }
 
 // ============================================================================
@@ -550,87 +604,184 @@ function updateUndoRedoButtons() {
 }
 
 // ============================================================================
-// XML / ZIP / JSON パース処理
+// フォルダ再帰走査・入れ子ZIP完全再帰展開・XML/JSON一括読込
 // ============================================================================
 const dropZone = document.getElementById('dropZone');
 const fileInput = document.getElementById('fileInput');
+const folderInput = document.getElementById('folderInput');
 
 dropZone.addEventListener('click', () => fileInput.click());
+document.getElementById('btnPickFiles').addEventListener('click', (e) => {
+  e.stopPropagation();
+  fileInput.click();
+});
+document.getElementById('btnPickFolder').addEventListener('click', (e) => {
+  e.stopPropagation();
+  folderInput.click();
+});
+
 dropZone.addEventListener('dragover', (e) => {
   e.preventDefault();
   dropZone.classList.add('dragover');
 });
 dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+
 dropZone.addEventListener('drop', async (e) => {
   e.preventDefault();
   dropZone.classList.remove('dragover');
-  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-    await handleFiles(e.dataTransfer.files);
+
+  // フォルダ丸ごとドロップ対応（DataTransferItem.webkitGetAsEntry）
+  const items = e.dataTransfer && e.dataTransfer.items;
+  if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
+    setProgress(true, 'フォルダ・ファイル一覧を走査中...', 10);
+    const collectedFiles = [];
+    const entries = [];
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i].webkitGetAsEntry();
+      if (entry) entries.push(entry);
+    }
+    for (const entry of entries) {
+      await traverseFileSystemEntry(entry, collectedFiles);
+    }
+    if (collectedFiles.length > 0) {
+      await handleFiles(collectedFiles);
+      return;
+    }
+  }
+
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+    await handleFiles(Array.from(e.dataTransfer.files));
   }
 });
+
 fileInput.addEventListener('change', async (e) => {
   if (e.target.files && e.target.files.length > 0) {
-    await handleFiles(e.target.files);
+    await handleFiles(Array.from(e.target.files));
     fileInput.value = '';
   }
 });
 
-async function handleFiles(fileList) {
-  pushUndoState();
-  let addedSegCount = 0;
-  let processedFileCount = 0;
+folderInput.addEventListener('change', async (e) => {
+  if (e.target.files && e.target.files.length > 0) {
+    await handleFiles(Array.from(e.target.files));
+    folderInput.value = '';
+  }
+});
 
-  for (const file of fileList) {
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith('.zip')) {
-      try {
-        const zip = await JSZip.loadAsync(file);
-        const xmlEntries = [];
-        zip.forEach((relPath, entry) => {
-          if (!entry.dir && (relPath.toLowerCase().endsWith('.xml') || relPath.toLowerCase().endsWith('.gml'))) {
-            xmlEntries.push(entry);
+function traverseFileSystemEntry(entry, outFiles) {
+  return new Promise((resolve) => {
+    if (entry.isFile) {
+      entry.file((file) => {
+        outFiles.push(file);
+        resolve();
+      }, () => resolve());
+    } else if (entry.isDirectory) {
+      const reader = entry.createReader();
+      const readAllEntries = () => {
+        reader.readEntries(async (batch) => {
+          if (!batch || batch.length === 0) {
+            resolve();
+            return;
           }
-        });
-        for (const entry of xmlEntries) {
+          for (const child of batch) {
+            await traverseFileSystemEntry(child, outFiles);
+          }
+          readAllEntries();
+        }, () => resolve());
+      };
+      readAllEntries();
+    } else {
+      resolve();
+    }
+  });
+}
+
+/**
+ * 入れ子ZIP（親ZIPの中のメッシュ別子ZIP等）も無限階層まで自動展開して処理する
+ */
+async function processBlobOrFileRecursively(blobOrFile, name, stats, depth = 0) {
+  if (depth > 8) return;
+  const baseName = name.split('/').pop();
+  const lower = baseName.toLowerCase();
+
+  if (lower.endsWith('.zip')) {
+    try {
+      const zip = await JSZip.loadAsync(blobOrFile);
+      const childEntries = [];
+      zip.forEach((relPath, entry) => {
+        if (!entry.dir) childEntries.push(entry);
+      });
+      for (const entry of childEntries) {
+        const entryName = entry.name.split('/').pop();
+        const entryLower = entryName.toLowerCase();
+        if (entryLower.endsWith('.zip')) {
+          const subBlob = await entry.async('blob');
+          await processBlobOrFileRecursively(subBlob, entry.name, stats, depth + 1);
+        } else if (entryLower.endsWith('.xml') || entryLower.endsWith('.gml')) {
           const text = await entry.async('text');
-          const count = parseGmlXmlText(text, entry.name);
+          const count = parseGmlXmlText(text, entryName);
           if (count > 0) {
-            addedSegCount += count;
-            processedFileCount++;
-            loadedFileNames.push(entry.name.split('/').pop());
+            stats.addedSegCount += count;
+            stats.processedFileCount++;
+            loadedFileNames.push(entryName);
+          }
+        } else if (entryLower.endsWith('.json') || entryLower.endsWith('.geojson')) {
+          const text = await entry.async('text');
+          const count = parseJsonText(text, entryName);
+          if (count > 0) {
+            stats.addedSegCount += count;
+            stats.processedFileCount++;
+            loadedFileNames.push(entryName);
           }
         }
-      } catch (err) {
-        console.error('ZIP展開エラー:', err);
-        showToast(`ZIP展開失敗: ${file.name}`, true);
       }
-    } else if (lower.endsWith('.xml') || lower.endsWith('.gml')) {
-      const text = await file.text();
-      const count = parseGmlXmlText(text, file.name);
-      if (count > 0) {
-        addedSegCount += count;
-        processedFileCount++;
-        loadedFileNames.push(file.name);
-      }
-    } else if (lower.endsWith('.json') || lower.endsWith('.geojson')) {
-      const text = await file.text();
-      const count = parseJsonText(text, file.name);
-      if (count > 0) {
-        addedSegCount += count;
-        processedFileCount++;
-        loadedFileNames.push(file.name);
-      }
+    } catch (err) {
+      console.error('ZIP展開エラー:', name, err);
+    }
+  } else if (lower.endsWith('.xml') || lower.endsWith('.gml')) {
+    const text = await blobOrFile.text();
+    const count = parseGmlXmlText(text, baseName);
+    if (count > 0) {
+      stats.addedSegCount += count;
+      stats.processedFileCount++;
+      loadedFileNames.push(baseName);
+    }
+  } else if (lower.endsWith('.json') || lower.endsWith('.geojson')) {
+    const text = await blobOrFile.text();
+    const count = parseJsonText(text, baseName);
+    if (count > 0) {
+      stats.addedSegCount += count;
+      stats.processedFileCount++;
+      loadedFileNames.push(baseName);
     }
   }
+}
 
-  if (addedSegCount > 0) {
+async function handleFiles(fileList) {
+  pushUndoState();
+  const stats = { addedSegCount: 0, processedFileCount: 0 };
+  const total = fileList.length;
+
+  for (let i = 0; i < total; i++) {
+    const file = fileList[i];
+    const pct = Math.round(((i + 1) / total) * 80);
+    setProgress(true, `展開・解析中 (${i + 1}/${total}): ${file.name}`, pct);
+    await new Promise(r => setTimeout(r, 0));
+    await processBlobOrFileRecursively(file, file.name, stats, 0);
+  }
+
+  if (stats.addedSegCount > 0) {
     if (document.getElementById('chkAutoMergeOnLoad').checked) {
+      setProgress(true, '繋がる海岸線を自動結合中...', 90);
+      await new Promise(r => setTimeout(r, 10));
       const tol = parseFloat(document.getElementById('mergeTolRange').value) || 0;
       autoMergeSegments(tol, true);
     }
+    setProgress(false);
     refreshAll(true);
-    showToast(`${processedFileCount}ファイルから読み込み完了（現在 ${segments.length} 区間）`);
+    showToast(`${stats.processedFileCount}ファイルを一括統合（現在 ${segments.length} 区間）`);
   } else {
+    setProgress(false);
     undoStack.pop();
     updateUndoRedoButtons();
     showToast('有効な海岸線データが見つかりませんでした', true);
@@ -1174,7 +1325,8 @@ function updateStatsUI() {
   document.getElementById('fileCountBadge').textContent = `${loadedFileNames.length} ファイル`;
 
   const fileListEl = document.getElementById('fileList');
-  fileListEl.innerHTML = loadedFileNames.map(name =>
+  const displayNames = loadedFileNames.slice(-50);
+  fileListEl.innerHTML = displayNames.map(name =>
     `<div class="file-chip"><span>${name}</span><span>✓</span></div>`
   ).join('');
 
