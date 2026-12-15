@@ -2,234 +2,253 @@
 <html lang="ja">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>海岸線GML結合・プレビュー・軽量化エディタ v3</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>海岸線GML結合・交点接続・プレビューツール</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
-    background: #0f172a;
-    color: #e2e8f0;
-    height: 100vh;
-    display: flex;
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
     overflow: hidden;
+    background: #0b1120;
+    color: #f1f5f9;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-size: 13px;
   }
-  .sidebar {
-    width: 390px;
-    min-width: 340px;
-    background: #1e293b;
-    border-right: 1px solid #334155;
+  .app {
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    z-index: 1000;
-  }
-  .sidebar-header {
-    padding: 12px 15px;
-    background: #0f172a;
-    border-bottom: 1px solid #334155;
-  }
-  .sidebar-header h1 {
-    font-size: 15px;
-    font-weight: 700;
-    color: #38bdf8;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .sidebar-header p {
-    font-size: 11px;
-    color: #94a3b8;
-    margin-top: 2px;
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
   }
 
-  /* モード切替メインタブ（編集 / 出力プレビュー） */
-  .main-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    background: #0f172a;
-    padding: 6px 12px;
-    gap: 6px;
-    border-bottom: 1px solid #334155;
+  /* 上部マップエリア */
+  .map-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 45%;
+    width: 100%;
+    background: #081226;
+    overflow: hidden;
   }
-  .main-tab {
-    padding: 7px 10px;
-    border-radius: 6px;
-    font-size: 12px;
+  #mapCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: grab;
+  }
+  #mapCanvas:active { cursor: grabbing; }
+
+  /* 地図上オーバーレイUI */
+  .map-top-bar {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    gap: 6px;
+    z-index: 20;
+  }
+  .pill-group {
+    pointer-events: auto;
+    display: inline-flex;
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+    backdrop-filter: blur(6px);
+  }
+  .m-btn {
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 11px;
     font-weight: 700;
+    padding: 5px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .m-btn.active { background: #0284c7; color: #fff; }
+  .m-btn.active-green { background: #059669; color: #fff; }
+  .m-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+
+  .map-zoom-col {
+    position: absolute;
+    right: 8px;
+    bottom: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    z-index: 20;
+  }
+  .z-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.4);
+    background: rgba(15, 23, 42, 0.9);
+    color: #f8fafc;
+    font-size: 16px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .z-btn:active { background: #0284c7; }
+
+  .map-status {
+    position: absolute;
+    left: 8px;
+    bottom: 6px;
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 10px;
+    color: #cbd5e1;
+    pointer-events: none;
+    z-index: 20;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .dot-leg { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; }
+
+  /* 下部コントロールデッキ */
+  .deck {
+    flex: 0 0 auto;
+    height: 42%;
+    min-height: 235px;
+    max-height: 340px;
+    background: #1e293b;
+    border-top: 1px solid #334155;
+    display: flex;
+    flex-direction: column;
+    z-index: 30;
+  }
+  .deck.collapsed {
+    height: 44px;
+    min-height: 44px;
+  }
+  .deck-tabs {
+    display: flex;
+    align-items: center;
+    background: #0f172a;
+    border-bottom: 1px solid #334155;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .d-tab {
+    flex: 1;
     border: 1px solid #334155;
     background: #1e293b;
     color: #94a3b8;
-    cursor: pointer;
-    transition: all 0.15s;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 4px;
+    border-radius: 6px;
     text-align: center;
+    cursor: pointer;
   }
-  .main-tab:hover { color: #f8fafc; }
-  .main-tab.active-edit {
+  .d-tab.active {
     background: #0284c7;
     border-color: #38bdf8;
     color: #fff;
   }
-  .main-tab.active-preview {
+  .d-tab.active-prev {
     background: #059669;
     border-color: #34d399;
     color: #fff;
   }
+  .toggle-deck-btn {
+    border: 1px solid #475569;
+    background: #1e293b;
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
 
-  .sidebar-body {
+  .deck-body {
     flex: 1;
     overflow-y: auto;
-    padding: 11px 13px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    padding: 9px 10px;
+    -webkit-overflow-scrolling: touch;
   }
-  .tab-pane { display: flex; flex-direction: column; gap: 10px; }
-  .tab-pane.hidden { display: none; }
+  .pane { display: flex; flex-direction: column; gap: 8px; }
+  .pane.hidden { display: none; }
 
-  .card {
-    background: #0f172a;
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 10px 12px;
-  }
-  .card-title {
-    font-size: 12px;
-    font-weight: 700;
-    color: #f8fafc;
-    margin-bottom: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .badge {
-    font-size: 10px;
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: #1e3a8a;
-    color: #93c5fd;
-    font-weight: 600;
-  }
-  .badge.green { background: #064e3b; color: #6ee7b7; }
-  .drop-zone {
-    border: 2px dashed #38bdf8;
-    border-radius: 8px;
-    padding: 12px 10px;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.2s;
-    background: rgba(14, 165, 233, 0.08);
-  }
-  .drop-zone:hover, .drop-zone.dragover {
-    border-color: #7dd3fc;
-    background: rgba(56, 189, 248, 0.18);
-  }
-  .drop-zone-main {
-    font-size: 12px;
-    font-weight: 700;
-    color: #f0f9ff;
-  }
-  .drop-zone-sub {
-    font-size: 10.5px;
-    color: #7dd3fc;
-    margin-top: 3px;
-    line-height: 1.4;
-  }
-  .progress-wrap {
-    display: none;
-    margin-top: 8px;
-    background: #1e293b;
-    border-radius: 6px;
-    padding: 7px 9px;
-    border: 1px solid #334155;
-  }
-  .progress-text {
-    font-size: 11px;
-    color: #38bdf8;
-    margin-bottom: 4px;
-    font-weight: 600;
-  }
-  .progress-bar-bg {
-    width: 100%;
-    height: 6px;
-    background: #0f172a;
-    border-radius: 999px;
-    overflow: hidden;
-  }
-  .progress-bar-fill {
-    height: 100%;
-    width: 0%;
-    background: #38bdf8;
-    transition: width 0.15s;
-  }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+
   .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 7px 11px;
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 600;
     border: 1px solid transparent;
-    cursor: pointer;
-    transition: all 0.15s;
-    color: #f8fafc;
+    border-radius: 7px;
+    padding: 8px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
     background: #334155;
+    cursor: pointer;
+    text-align: center;
   }
-  .btn:hover:not(:disabled) { filter: brightness(1.12); }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn-primary { background: #0284c7; border-color: #0369a1; }
-  .btn-success { background: #059669; border-color: #047857; }
-  .btn-danger  { background: #dc2626; border-color: #b91c1c; }
-  .btn-warn    { background: #d97706; border-color: #b45309; }
-  .btn-outline { background: transparent; border-color: #475569; color: #cbd5e1; }
-  .btn-sm { padding: 5px 8px; font-size: 11px; }
-  .btn-xs { padding: 3px 6px; font-size: 10px; border-radius: 4px; }
-  .btn-block { width: 100%; }
-  .btn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .btn:disabled { opacity: 0.38; cursor: not-allowed; }
+  .btn-blue { background: #0284c7; border-color: #38bdf8; }
+  .btn-green { background: #059669; border-color: #34d399; }
+  .btn-red { background: #dc2626; border-color: #f87171; }
+  .btn-amber { background: #d97706; border-color: #fbbf24; }
+  .btn-ghost { background: #0f172a; border-color: #475569; color: #cbd5e1; }
+  .btn-sm { padding: 6px 8px; font-size: 11px; }
 
-  .stats-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
-    margin-bottom: 8px;
-  }
-  .stat-box {
-    background: #1e293b;
-    padding: 6px 9px;
-    border-radius: 6px;
+  .box {
+    background: #0f172a;
     border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 8px 10px;
   }
-  .stat-label { font-size: 10px; color: #94a3b8; }
-  .stat-val { font-size: 13px; font-weight: 700; color: #38bdf8; margin-top: 1px; }
-  .stat-val.green { color: #34d399; }
-  .stat-val.amber { color: #fbbf24; }
+  .box-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: #38bdf8;
+    margin-bottom: 5px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .stat-line {
+    font-size: 11px;
+    color: #cbd5e1;
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .stat-line strong { color: #38bdf8; }
 
-  .control-row {
+  .slider-row {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    margin-bottom: 8px;
+    gap: 3px;
+    margin-bottom: 6px;
   }
-  .control-row label {
+  .slider-row label {
     font-size: 11px;
     color: #cbd5e1;
     display: flex;
     justify-content: space-between;
   }
-  .control-row label span.val {
-    color: #38bdf8;
-    font-weight: 700;
-  }
-  input[type="range"] {
-    width: 100%;
-    accent-color: #38bdf8;
-    cursor: pointer;
-  }
+  .slider-row input[type="range"] { width: 100%; accent-color: #38bdf8; }
+
   select, input[type="text"] {
     width: 100%;
     background: #1e293b;
@@ -239,1011 +258,324 @@
     border-radius: 6px;
     font-size: 12px;
   }
-  .checkbox-row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: #cbd5e1;
-    cursor: pointer;
-    margin-top: 6px;
-  }
-  .checkbox-row input { accent-color: #38bdf8; cursor: pointer; }
 
-  /* 地域・離島クラスタ一覧（プレビュー用） */
-  .cluster-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-height: 290px;
-    overflow-y: auto;
+  /* 交点検索カード */
+  .xy-card {
+    background: #0f172a;
+    border: 1px solid #0284c7;
+    border-radius: 8px;
+    padding: 8px 10px;
   }
+  .xy-endpoints {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .ep-badge {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 7px;
+    font-size: 10.5px;
+  }
+  .ep-badge.set-a { border-color: #facc15; }
+  .ep-badge.set-b { border-color: #f472b6; }
+  .ep-label { font-weight: 700; color: #f8fafc; }
+  .ep-coord { font-family: monospace; font-size: 10px; color: #94a3b8; margin-top: 2px; }
+
+  /* 地域・離島リスト */
   .cluster-item {
     background: #1e293b;
     border: 1px solid #334155;
     border-radius: 6px;
-    padding: 8px 9px;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  .cluster-item.is-remote {
-    border-color: #b45309;
-    background: rgba(180, 83, 9, 0.14);
-  }
-  .cluster-top {
+    padding: 6px 8px;
+    margin-bottom: 5px;
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: 6px;
   }
-  .cluster-name {
-    font-size: 12px;
-    font-weight: 700;
-    color: #f8fafc;
-  }
-  .cluster-meta {
-    font-size: 10px;
-    color: #94a3b8;
-    margin-top: 2px;
-  }
-  .cluster-actions {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-  }
+  .cluster-item.remote { border-color: #d97706; background: rgba(217, 119, 6, 0.14); }
+  .cluster-info { font-size: 11px; }
+  .cluster-info b { color: #f8fafc; display: block; }
+  .cluster-info span { color: #94a3b8; font-size: 10px; }
+  .cluster-btns { display: flex; gap: 4px; flex-shrink: 0; }
 
-  .map-area {
-    flex: 1;
-    position: relative;
-    height: 100vh;
-  }
-  #map {
-    width: 100%;
-    height: 100%;
-    background: #0b1120;
-  }
-
-  .map-toolbar {
-    position: absolute;
-    top: 12px;
-    left: 54px;
-    right: 12px;
-    z-index: 900;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: center;
-    pointer-events: none;
-  }
-  .tool-group {
-    pointer-events: auto;
-    display: inline-flex;
-    background: rgba(15, 23, 42, 0.92);
-    backdrop-filter: blur(8px);
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 4px;
-    gap: 4px;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-  }
-  .tool-btn {
-    padding: 6px 10px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    border: none;
-    background: transparent;
-    color: #cbd5e1;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    transition: all 0.15s;
-  }
-  .tool-btn:hover:not(:disabled) { background: #1e293b; color: #fff; }
-  .tool-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .tool-btn.active { background: #0284c7; color: #fff; }
-  .tool-btn.active-danger { background: #dc2626; color: #fff; }
-  .tool-btn.active-warn { background: #d97706; color: #fff; }
-
-  /* プレビュー状態バナー */
-  .preview-banner {
-    display: none;
-    position: absolute;
-    top: 58px;
-    left: 54px;
-    z-index: 890;
-    background: rgba(5, 150, 105, 0.92);
-    border: 1px solid #34d399;
-    color: #fff;
-    padding: 6px 12px;
-    border-radius: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
-    pointer-events: none;
-  }
-
-  .map-statusbar {
-    position: absolute;
-    bottom: 14px;
-    left: 14px;
-    z-index: 900;
-    background: rgba(15, 23, 42, 0.9);
-    border: 1px solid #334155;
-    border-radius: 8px;
-    padding: 7px 12px;
-    font-size: 11px;
-    color: #cbd5e1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.4);
-  }
-  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
-  .legend-line { width: 16px; height: 3px; border-radius: 2px; display: inline-block; }
-
-  .selection-box {
-    position: absolute;
-    border: 2px dashed #38bdf8;
-    background: rgba(56, 189, 248, 0.18);
-    pointer-events: none;
-    z-index: 950;
-  }
-
-  .file-list {
-    max-height: 70px;
-    overflow-y: auto;
-    margin-top: 6px;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-  }
-  .file-chip {
-    font-size: 10px;
-    background: #1e293b;
-    padding: 3px 7px;
-    border-radius: 4px;
-    display: flex;
-    justify-content: space-between;
-    color: #cbd5e1;
-  }
   .toast {
     position: fixed;
-    bottom: 20px;
-    right: 20px;
-    background: #0284c7;
+    top: 52px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(2, 132, 199, 0.95);
     color: #fff;
-    padding: 10px 16px;
-    border-radius: 8px;
-    font-size: 12px;
-    font-weight: 600;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
     z-index: 9999;
-    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.45);
     opacity: 0;
-    transform: translateY(10px);
-    transition: all 0.25s;
     pointer-events: none;
+    transition: opacity 0.2s;
+    max-width: 92vw;
+    text-align: center;
   }
-  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.show { opacity: 1; }
 </style>
 </head>
 <body>
+<div class="app">
+  <!-- 上部全面マップ -->
+  <div class="map-wrap" id="mapWrap">
+    <canvas id="mapCanvas"></canvas>
 
-<aside class="sidebar">
-  <div class="sidebar-header">
-    <h1>🌊 海岸線GML結合・プレビューエディタ</h1>
-    <p>ZIP解凍不要・地域/離島一括削除・出力プレビュー確認</p>
-  </div>
-
-  <!-- 編集 / 出力プレビュー 切替タブ -->
-  <div class="main-tabs">
-    <button class="main-tab active-edit" id="tabBtnEdit">✏️ 1. 読込・結合・編集</button>
-    <button class="main-tab" id="tabBtnPreview">👁️ 2. 出力プレビュー・出力</button>
-  </div>
-
-  <div class="sidebar-body">
-    <!-- ============================================================ -->
-    <!-- タブ1: 読込・結合・編集パネル -->
-    <!-- ============================================================ -->
-    <div class="tab-pane" id="paneEdit">
-      <div class="card">
-        <div class="card-title">
-          <span>ZIP / フォルダ / JSON 一括読込</span>
-          <span class="badge" id="fileCountBadge">0 ファイル</span>
-        </div>
-        <div class="drop-zone" id="dropZone">
-          <div class="drop-zone-main">📦 ZIP・フォルダ・XML・JSONをドロップ</div>
-          <div class="drop-zone-sub">
-            作成済みの <strong>coastline_0m.json</strong> の再編集もそのままOK！<br>
-            二重ZIP・複数ZIP・フォルダ丸ごと対応
-          </div>
-          <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
-          <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
-        </div>
-
-        <div class="btn-grid-2" style="margin-top:7px;">
-          <button class="btn btn-primary btn-sm" id="btnPickFiles">📄 ZIP/XML/JSON選択</button>
-          <button class="btn btn-primary btn-sm" id="btnPickFolder">📂 フォルダごと選択</button>
-        </div>
-
-        <div class="progress-wrap" id="progressWrap">
-          <div class="progress-text" id="progressText">読み込み中...</div>
-          <div class="progress-bar-bg">
-            <div class="progress-bar-fill" id="progressBar"></div>
-          </div>
-        </div>
-
-        <label class="checkbox-row">
-          <input type="checkbox" id="chkAutoMergeOnLoad" checked>
-          <span>読込時に繋がる区間を自動結合する</span>
-        </label>
-        <div class="file-list" id="fileList"></div>
-        <div class="btn-grid-2" style="margin-top:8px;">
-          <button class="btn btn-outline btn-sm" id="btnFitBounds" disabled>🗺️ 全体へズーム</button>
-          <button class="btn btn-outline btn-sm" id="btnClearAll" disabled>🗑️ 全クリア</button>
-        </div>
+    <div class="map-top-bar">
+      <div class="pill-group">
+        <button class="m-btn active" id="toolSelect">👆選択</button>
+        <button class="m-btn" id="toolBox">⬚囲み</button>
+        <button class="m-btn" id="toolConnect">📐交点接続</button>
+        <button class="m-btn" id="toolSplit">✂️分割</button>
+        <button class="m-btn" id="toolInstant">⚡即消</button>
       </div>
-
-      <div class="card">
-        <div class="card-title">
-          <span>自動結合・不要区間整理</span>
-        </div>
-        <div class="stats-grid">
-          <div class="stat-box">
-            <div class="stat-label">現在の区間数</div>
-            <div class="stat-val" id="statSegments">0</div>
-          </div>
-          <div class="stat-box">
-            <div class="stat-label">選択中の区間</div>
-            <div class="stat-val amber" id="statSelected">0</div>
-          </div>
-        </div>
-
-        <div class="control-row">
-          <label>端点結合の許容距離 <span class="val" id="mergeTolLabel">1.5 m</span></label>
-          <input type="range" id="mergeTolRange" min="0" max="10" step="0.5" value="1.5">
-        </div>
-        <button class="btn btn-primary btn-block btn-sm" id="btnAutoMerge" disabled>🔗 繋がる区間を自動結合する</button>
-
-        <div style="margin-top:8px; padding-top:8px; border-top:1px solid #1e293b;">
-          <div style="font-size:11px; color:#94a3b8; margin-bottom:5px;">一括選択アシスト</div>
-          <div class="btn-grid-2">
-            <button class="btn btn-outline btn-sm" id="btnSelectOtherType" disabled>「その他」を選択</button>
-            <button class="btn btn-outline btn-sm" id="btnSelect25000" disabled>縮尺25000を選択</button>
-          </div>
-          <button class="btn btn-warn btn-block btn-sm" id="btnDeleteOffscreen" disabled style="margin-top:6px;">✂️ 現在の画面外にある区間をすべて削除</button>
-        </div>
+      <div class="pill-group">
+        <button class="m-btn" id="btnUndo" disabled>↩</button>
+        <button class="m-btn" id="btnRedo" disabled>↪</button>
+        <button class="m-btn active-green" id="btnTileToggle">🛰️写真</button>
       </div>
-
-      <button class="btn btn-success btn-block" id="btnGoPreview" disabled>👁️ 出力プレビューで最終確認へ進む →</button>
     </div>
 
-    <!-- ============================================================ -->
-    <!-- タブ2: 出力プレビュー＆離島・エリア削除＆ダウンロードパネル -->
-    <!-- ============================================================ -->
-    <div class="tab-pane hidden" id="panePreview">
-      <!-- 地域・離島クラスタ自動検出（小笠原・伊豆諸島・三浦半島などの確認＆一括削除） -->
-      <div class="card">
-        <div class="card-title">
-          <span>🏝️ 収録エリア・離島の自動検出</span>
-          <span class="badge green" id="clusterCountBadge">0 ブロック</span>
+    <div class="map-zoom-col">
+      <button class="z-btn" id="btnFit" title="全体表示">◎</button>
+      <button class="z-btn" id="btnZoomIn" title="拡大">＋</button>
+      <button class="z-btn" id="btnZoomOut" title="縮小">－</button>
+    </div>
+
+    <div class="map-status" id="mapStatus">
+      <span><i class="dot-leg" style="background:#34d399;"></i>閉ポリゴン</span>
+      <span><i class="dot-leg" style="background:#38bdf8;"></i>開ライン</span>
+      <span><i class="dot-leg" style="background:#facc15;"></i>端点</span>
+      <span id="statusCoord">35.55, 139.85</span>
+    </div>
+  </div>
+
+  <!-- 下部操作パネル -->
+  <div class="deck" id="deck">
+    <div class="deck-tabs">
+      <button class="d-tab active" id="tabLoad">1.読込・整理</button>
+      <button class="d-tab" id="tabConnect">2.X/Y交点接続</button>
+      <button class="d-tab" id="tabPreview">3.プレビュー・出力</button>
+      <button class="toggle-deck-btn" id="btnToggleDeck">▼</button>
+    </div>
+
+    <div class="deck-body">
+      <!-- タブ1: 読込・整理 -->
+      <div class="pane" id="paneLoad">
+        <div class="row-2">
+          <button class="btn btn-blue" id="btnPickFiles">📦 ZIP / XML / JSON読込</button>
+          <button class="btn btn-blue" id="btnPickFolder">📂 フォルダ一括読込</button>
         </div>
-        <p style="font-size:10.5px; color:#94a3b8; margin-bottom:7px; line-height:1.4;">
-          距離で自動グループ化しています。不要な離島（小笠原・伊豆諸島）や他県エリアをここから確認・一括削除できます。
-        </p>
-        <div class="cluster-list" id="clusterList">
-          <div style="font-size:11px; color:#64748b; text-align:center; padding:12px;">データがありません</div>
+        <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
+        <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
+
+        <div class="box">
+          <div class="stat-line">
+            <span>読込済み区間: <strong id="stSegCount">0</strong> (閉:<strong id="stClosedCount">0</strong> / 開:<strong id="stOpenCount">0</strong>)</span>
+            <span>選択中: <strong id="stSelCount" style="color:#f472b6;">0</strong></span>
+          </div>
+          <div class="row-3">
+            <button class="btn btn-red btn-sm" id="btnDelSel" disabled>🗑️ 選択削除</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearSel" disabled>選択解除</button>
+            <button class="btn btn-amber btn-sm" id="btnDelOffscreen" disabled>✂️ 画面外削除</button>
+          </div>
+          <div class="row-2" style="margin-top:6px;">
+            <button class="btn btn-ghost btn-sm" id="btnAutoMergeNear" disabled>🔗 1.5m以内の端点結合</button>
+            <button class="btn btn-ghost btn-sm" id="btnClearAll" disabled>全データ消去</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-title">
+            <span>🏝️ 地域・離島の自動検出（小笠原・伊豆諸島など）</span>
+            <span id="clusterBadge">0件</span>
+          </div>
+          <div id="clusterList"><div style="color:#64748b;font-size:11px;">ファイルを読み込むと地域ごとに自動分類されます</div></div>
         </div>
       </div>
 
-      <!-- 軽量化パラメータ調整（リアルタイムプレビュー反映） -->
-      <div class="card">
-        <div class="card-title">
-          <span>軽量化（頂点間引きプレビュー）</span>
-          <span class="badge" id="reductionBadge">0% 削減</span>
-        </div>
-        <div class="control-row">
-          <label>間引き許容誤差 (Douglas-Peucker) <span class="val" id="simplifyLabel">1.2 m</span></label>
-          <input type="range" id="simplifyRange" min="0" max="5" step="0.2" value="1.2">
-        </div>
-        <div class="control-row">
-          <label>短小ノイズ除外（全長未満を削除） <span class="val" id="minLenLabel">5 m</span></label>
-          <input type="range" id="minLenRange" min="0" max="50" step="5" value="5">
-        </div>
-        <label class="checkbox-row">
-          <input type="checkbox" id="chkShowVertices">
-          <span>間引き後の頂点ドットを地図上に表示する</span>
-        </label>
-        <div class="stats-grid" style="margin-top:8px; margin-bottom:0;">
-          <div class="stat-box">
-            <div class="stat-label">出力区間 / 頂点数</div>
-            <div class="stat-val green" id="statVertices">0区間 / 0点</div>
+      <!-- タブ2: 手動端点選択 & X/Y延長交点検索・切替 -->
+      <div class="pane hidden" id="paneConnect">
+        <div class="xy-card">
+          <div class="box-title">
+            <span>📐 端と端のX/Y延長交点検索・切替</span>
+            <button class="btn btn-ghost btn-sm" id="btnResetEndpoints" style="padding:2px 7px;font-size:10px;">端点リセット</button>
           </div>
-          <div class="stat-box">
-            <div class="stat-label">出力JSONサイズ</div>
-            <div class="stat-val green" id="statEstSize">0 KB</div>
+          <p style="font-size:11px; color:#94a3b8; margin-bottom:6px; line-height:1.4;">
+            地図上の黄色い端点（●）を2つタップすると、X(経度)・Y(緯度)を伸ばした交点を検索します。
+          </p>
+          <div class="xy-endpoints">
+            <div class="ep-badge" id="epBoxA">
+              <div class="ep-label">端点 A（黄色）</div>
+              <div class="ep-coord" id="epCoordA">未選択（地図をタップ）</div>
+            </div>
+            <div class="ep-badge" id="epBoxB">
+              <div class="ep-label">端点 B（ピンク）</div>
+              <div class="ep-coord" id="epCoordB">未選択（地図をタップ）</div>
+            </div>
+          </div>
+
+          <div class="stat-line">
+            <span>現在の接続ルート:</span>
+            <strong id="xyModeLabel" style="color:#fbbf24;">交点1 (X2, Y1)</strong>
+          </div>
+
+          <div class="row-2" style="margin-top:4px;">
+            <button class="btn btn-amber btn-sm" id="btnSwitchXY" disabled>🔄 交点切替 (1⇄2⇄直線)</button>
+            <button class="btn btn-green btn-sm" id="btnApplyConnect" disabled>✅ この交点で繋ぐ</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-title"><span>その他の手動編集</span></div>
+          <div class="row-2">
+            <button class="btn btn-ghost btn-sm" id="btnCloseSelected" disabled>⭕ 選択線を始点へ閉じる</button>
+            <button class="btn btn-red btn-sm" id="btnDelSel2" disabled>🗑️ 選択区間を削除</button>
           </div>
         </div>
       </div>
 
-      <!-- ダウンロード出力 -->
-      <div class="card">
-        <div class="card-title">
-          <span>軽量ファイル出力</span>
+      <!-- タブ3: 海面透過プレビュー & 軽量JSONダウンロード -->
+      <div class="pane hidden" id="panePreview">
+        <div class="box">
+          <div class="box-title">
+            <span>👁️ 海面透過＆ポリゴンプレビュー</span>
+            <button class="btn btn-green btn-sm" id="btnToggleSeaPreview" style="padding:2px 8px;font-size:10px;">海面透過: ON</button>
+          </div>
+          <p style="font-size:10.5px; color:#94a3b8; line-height:1.4;">
+            閉じた陸地ポリゴン（緑）をくり抜き、海側を青半透明で表示します。オレンジの開いた線は交点接続タブで閉じると陸地マスクになります。
+          </p>
         </div>
-        <div class="control-row">
-          <label>出力フォーマット</label>
-          <select id="exportFormat">
-            <option value="encoded_polyline">Encoded Polyline JSON（既存サイト互換・最軽量）</option>
-            <option value="encoded_polyline_meta">Encoded Polyline JSON（種別・点数メタ付き）</option>
-            <option value="geojson">標準 GeoJSON（LineString配列）</option>
-          </select>
+
+        <div class="box">
+          <div class="slider-row">
+            <label>頂点間引き誤差 (Douglas-Peucker): <strong id="lblSimplify">1.2 m</strong></label>
+            <input type="range" id="rngSimplify" min="0" max="5" step="0.2" value="1.2">
+          </div>
+          <div class="slider-row">
+            <label>短小ノイズ除外 (全長未満): <strong id="lblMinLen">5 m</strong></label>
+            <input type="range" id="rngMinLen" min="0" max="50" step="5" value="5">
+          </div>
+          <div class="stat-line" style="margin-bottom:0;">
+            <span>出力対象: <strong id="stOutSegs">0</strong>区間 / <strong id="stOutPts">0</strong>点</span>
+            <span>サイズ: <strong id="stOutSize">0 KB</strong></span>
+          </div>
         </div>
-        <div class="control-row">
-          <label>グループ名 / ファイル名</label>
-          <input type="text" id="exportGroup" value="coastline_0m" placeholder="例: kanto_coast_0m">
+
+        <div class="box">
+          <div class="box-title"><span>💾 軽量ファイル出力（形式切替）</span></div>
+          <div style="margin-bottom:6px;">
+            <select id="selExportFormat">
+              <option value="mask_polygon">① 閉じた陸地マスクポリゴン JSON（海面透過用・destination-out）</option>
+              <option value="mask_polygon_autoclose">①' 陸地マスクポリゴン JSON（開いた線も自動で閉じて出力）</option>
+              <option value="shoreline_line">② 海岸線ライン JSON（0m線描画用・Encoded Polyline）</option>
+            </select>
+          </div>
+          <div class="row-2">
+            <input type="text" id="inpGroupName" value="coastline_0m" placeholder="グループ/ファイル名">
+            <button class="btn btn-green" id="btnDownload">💾 ダウンロード</button>
+          </div>
         </div>
-        <button class="btn btn-success btn-block" id="btnDownload" disabled>💾 軽量JSONをダウンロード</button>
       </div>
     </div>
   </div>
-</aside>
-
-<main class="map-area" id="mapArea">
-  <div id="map"></div>
-
-  <div class="map-toolbar">
-    <div class="tool-group">
-      <button class="tool-btn active" id="modeClickSelect" title="線をクリックして選択・解除">👆 クリック選択</button>
-      <button class="tool-btn" id="modeBoxSelect" title="ドラッグで囲った区間を一括選択">⬚ 範囲選択</button>
-      <button class="tool-btn" id="modeSplit" title="線の途中をクリックして2区間に切断">✂️ 区間分割</button>
-      <button class="tool-btn" id="modeInstantDel" title="クリックした区間を即座に削除">⚡ 即削除</button>
-    </div>
-
-    <div class="tool-group">
-      <button class="tool-btn" id="btnDeleteSelected" disabled style="color:#fca5a5;">🗑️ 選択削除 (Del)</button>
-      <button class="tool-btn" id="btnClearSelection" disabled>選択解除</button>
-      <button class="tool-btn" id="btnUndo" disabled>↩️ 戻す</button>
-      <button class="tool-btn" id="btnRedo" disabled>↪️ やり直す</button>
-    </div>
-
-    <div class="tool-group">
-      <button class="tool-btn active" id="tilePhoto">🛰️ 航空写真</button>
-      <button class="tool-btn" id="tilePale">🗺️ 淡色地図</button>
-      <button class="tool-btn" id="tileDark">🌑 ダーク</button>
-    </div>
-  </div>
-
-  <div class="preview-banner" id="previewBanner">
-    👁️ 出力プレビュー表示中：現在地図に見えている緑・水色の線がそのまま軽量JSONとして出力されます（クリック・範囲選択で削除可）
-  </div>
-
-  <div class="map-statusbar">
-    <span class="legend-item"><span class="legend-line" style="background:#00e5ff;"></span>海岸線 (1/2500)</span>
-    <span class="legend-item"><span class="legend-line" style="background:#f59e0b;"></span>その他/河川境界</span>
-    <span class="legend-item"><span class="legend-line" style="background:#10b981;"></span>出力プレビュー線</span>
-    <span class="legend-item"><span class="legend-line" style="background:#ff2a55; height:4px;"></span>選択中</span>
-    <span id="cursorCoord" style="color:#94a3b8; font-family:monospace;">--</span>
-  </div>
-</main>
+</div>
 
 <div class="toast" id="toast"></div>
 
 <script>
 // ============================================================================
-// グローバル状態管理
+// 1. 状態管理
 // ============================================================================
-let segments = [];
+let segments = []; // { id, coords: [[lat, lng], ...], type, level, source }
 let selectedIds = new Set();
 let undoStack = [];
 let redoStack = [];
-let loadedFileNames = [];
-let currentMode = 'click';
-let activeMainTab = 'edit'; // 'edit' | 'preview'
-let segIdCounter = 1;
+let segIdSeq = 1;
 
-// ============================================================================
-// Leaflet マップ初期化
-// ============================================================================
-const map = L.map('map', {
-  center: [35.55, 139.85],
-  zoom: 10,
-  preferCanvas: true
-});
+let activeTool = 'select'; // 'select' | 'box' | 'connect' | 'split' | 'instant'
+let activeTab = 'load';    // 'load' | 'connect' | 'preview'
+let tileMode = 'photo';    // 'photo' | 'pale' | 'grid'
+let showSeaMaskPreview = true;
 
-const tileLayers = {
-  photo: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg', {
-    attribution: '国土地理院 航空写真',
-    maxZoom: 18
-  }),
-  pale: L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png', {
-    attribution: '国土地理院 淡色地図',
-    maxZoom: 18
-  }),
-  dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-    attribution: 'CartoDB Dark',
-    maxZoom: 19
-  })
+// 端点接続＆X/Y交点検索ステート
+let endpointA = null; // { segId, isEnd: boolean, lat, lng }
+let endpointB = null; // { segId, isEnd: boolean, lat, lng }
+let xyCandidateIndex = 0; // 0: 交点1 (lng2, lat1), 1: 交点2 (lng1, lat2), 2: 直線
+
+// マップカメラ（Web Mercator）
+const mapState = {
+  centerLat: 35.55,
+  centerLng: 139.85,
+  zoom: 10.5
 };
-tileLayers.photo.addTo(map);
 
-const baseCanvasRenderer = L.canvas({ padding: 0.5, tolerance: 8 });
-const baseLayerGroup = L.layerGroup().addTo(map);
-const highlightLayerGroup = L.layerGroup().addTo(map);
-const vertexLayerGroup = L.layerGroup().addTo(map);
-
-map.on('mousemove', (e) => {
-  document.getElementById('cursorCoord').textContent =
-    `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
-});
+const tileCache = new Map();
+const canvas = document.getElementById('mapCanvas');
+const ctx = canvas.getContext('2d');
+let renderScheduled = false;
 
 // ============================================================================
-// メインタブ切替（編集モード / 出力プレビューモード）
-// ============================================================================
-function switchMainTab(tab) {
-  activeMainTab = tab;
-  const isEdit = tab === 'edit';
-
-  document.getElementById('tabBtnEdit').className = 'main-tab' + (isEdit ? ' active-edit' : '');
-  document.getElementById('tabBtnPreview').className = 'main-tab' + (!isEdit ? ' active-preview' : '');
-
-  document.getElementById('paneEdit').classList.toggle('hidden', !isEdit);
-  document.getElementById('panePreview').classList.toggle('hidden', isEdit);
-  document.getElementById('previewBanner').style.display = isEdit ? 'none' : 'block';
-
-  if (!isEdit) {
-    buildAndRenderClusters();
-  }
-  renderMapLayers();
-  updateStatsUI();
-}
-
-document.getElementById('tabBtnEdit').addEventListener('click', () => switchMainTab('edit'));
-document.getElementById('tabBtnPreview').addEventListener('click', () => switchMainTab('preview'));
-document.getElementById('btnGoPreview').addEventListener('click', () => switchMainTab('preview'));
-
-// ============================================================================
-// トースト通知・進捗バー
+// 2. トースト・履歴管理
 // ============================================================================
 let toastTimer = null;
-function showToast(msg, isError = false) {
+function toast(msg, isErr = false) {
   const el = document.getElementById('toast');
   el.textContent = msg;
-  el.style.background = isError ? '#dc2626' : '#0284c7';
+  el.style.background = isErr ? 'rgba(220, 38, 38, 0.95)' : 'rgba(2, 132, 199, 0.95)';
   el.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 
-function setProgress(visible, text = '', pct = 0) {
-  const wrap = document.getElementById('progressWrap');
-  wrap.style.display = visible ? 'block' : 'none';
-  if (visible) {
-    document.getElementById('progressText').textContent = text;
-    document.getElementById('progressBar').style.width = `${Math.min(100, Math.max(0, pct))}%`;
-  }
-}
-
-// ============================================================================
-// 履歴管理（Undo / Redo）
-// ============================================================================
-function cloneSegments(list) {
-  return list.map(s => ({
+function cloneSegments(arr) {
+  return arr.map(s => ({
     id: s.id,
-    coords: s.coords.map(c => [c[0], c[1]]),
+    coords: s.coords.map(p => [p[0], p[1]]),
     type: s.type,
     level: s.level,
     source: s.source
   }));
 }
 
-function pushUndoState() {
+function saveUndo() {
   undoStack.push(cloneSegments(segments));
-  if (undoStack.length > 30) undoStack.shift();
+  if (undoStack.length > 25) undoStack.shift();
   redoStack = [];
-  updateUndoRedoButtons();
+  updateButtons();
 }
 
-function undo() {
-  if (undoStack.length === 0) return;
+function doUndo() {
+  if (!undoStack.length) return;
   redoStack.push(cloneSegments(segments));
   segments = undoStack.pop();
   selectedIds.clear();
+  resetEndpoints(false);
   refreshAll();
-  showToast('1つ前の状態に戻しました');
+  toast('1つ前の状態に戻しました');
 }
 
-function redo() {
-  if (redoStack.length === 0) return;
+function doRedo() {
+  if (!redoStack.length) return;
   undoStack.push(cloneSegments(segments));
   segments = redoStack.pop();
   selectedIds.clear();
+  resetEndpoints(false);
   refreshAll();
-  showToast('操作をやり直しました');
-}
-
-function updateUndoRedoButtons() {
-  document.getElementById('btnUndo').disabled = undoStack.length === 0;
-  document.getElementById('btnRedo').disabled = redoStack.length === 0;
+  toast('操作をやり直しました');
 }
 
 // ============================================================================
-// フォルダ再帰走査・入れ子ZIP完全再帰展開・XML/JSON一括読込
-// ============================================================================
-const dropZone = document.getElementById('dropZone');
-const fileInput = document.getElementById('fileInput');
-const folderInput = document.getElementById('folderInput');
-
-dropZone.addEventListener('click', () => fileInput.click());
-document.getElementById('btnPickFiles').addEventListener('click', (e) => {
-  e.stopPropagation();
-  fileInput.click();
-});
-document.getElementById('btnPickFolder').addEventListener('click', (e) => {
-  e.stopPropagation();
-  folderInput.click();
-});
-
-dropZone.addEventListener('dragover', (e) => {
-  e.preventDefault();
-  dropZone.classList.add('dragover');
-});
-dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
-
-dropZone.addEventListener('drop', async (e) => {
-  e.preventDefault();
-  dropZone.classList.remove('dragover');
-
-  const items = e.dataTransfer && e.dataTransfer.items;
-  if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
-    setProgress(true, 'フォルダ・ファイル一覧を走査中...', 10);
-    const collectedFiles = [];
-    const entries = [];
-    for (let i = 0; i < items.length; i++) {
-      const entry = items[i].webkitGetAsEntry();
-      if (entry) entries.push(entry);
-    }
-    for (const entry of entries) {
-      await traverseFileSystemEntry(entry, collectedFiles);
-    }
-    if (collectedFiles.length > 0) {
-      await handleFiles(collectedFiles);
-      return;
-    }
-  }
-
-  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-    await handleFiles(Array.from(e.dataTransfer.files));
-  }
-});
-
-fileInput.addEventListener('change', async (e) => {
-  if (e.target.files && e.target.files.length > 0) {
-    await handleFiles(Array.from(e.target.files));
-    fileInput.value = '';
-  }
-});
-
-folderInput.addEventListener('change', async (e) => {
-  if (e.target.files && e.target.files.length > 0) {
-    await handleFiles(Array.from(e.target.files));
-    folderInput.value = '';
-  }
-});
-
-function traverseFileSystemEntry(entry, outFiles) {
-  return new Promise((resolve) => {
-    if (entry.isFile) {
-      entry.file((file) => {
-        outFiles.push(file);
-        resolve();
-      }, () => resolve());
-    } else if (entry.isDirectory) {
-      const reader = entry.createReader();
-      const readAllEntries = () => {
-        reader.readEntries(async (batch) => {
-          if (!batch || batch.length === 0) {
-            resolve();
-            return;
-          }
-          for (const child of batch) {
-            await traverseFileSystemEntry(child, outFiles);
-          }
-          readAllEntries();
-        }, () => resolve());
-      };
-      readAllEntries();
-    } else {
-      resolve();
-    }
-  });
-}
-
-async function processBlobOrFileRecursively(blobOrFile, name, stats, depth = 0) {
-  if (depth > 8) return;
-  const baseName = name.split('/').pop();
-  const lower = baseName.toLowerCase();
-
-  if (lower.endsWith('.zip')) {
-    try {
-      const zip = await JSZip.loadAsync(blobOrFile);
-      const childEntries = [];
-      zip.forEach((relPath, entry) => {
-        if (!entry.dir) childEntries.push(entry);
-      });
-      for (const entry of childEntries) {
-        const entryName = entry.name.split('/').pop();
-        const entryLower = entryName.toLowerCase();
-        if (entryLower.endsWith('.zip')) {
-          const subBlob = await entry.async('blob');
-          await processBlobOrFileRecursively(subBlob, entry.name, stats, depth + 1);
-        } else if (entryLower.endsWith('.xml') || entryLower.endsWith('.gml')) {
-          const text = await entry.async('text');
-          const count = parseGmlXmlText(text, entryName);
-          if (count > 0) {
-            stats.addedSegCount += count;
-            stats.processedFileCount++;
-            loadedFileNames.push(entryName);
-          }
-        } else if (entryLower.endsWith('.json') || entryLower.endsWith('.geojson')) {
-          const text = await entry.async('text');
-          const count = parseJsonText(text, entryName);
-          if (count > 0) {
-            stats.addedSegCount += count;
-            stats.processedFileCount++;
-            loadedFileNames.push(entryName);
-          }
-        }
-      }
-    } catch (err) {
-      console.error('ZIP展開エラー:', name, err);
-    }
-  } else if (lower.endsWith('.xml') || lower.endsWith('.gml')) {
-    const text = await blobOrFile.text();
-    const count = parseGmlXmlText(text, baseName);
-    if (count > 0) {
-      stats.addedSegCount += count;
-      stats.processedFileCount++;
-      loadedFileNames.push(baseName);
-    }
-  } else if (lower.endsWith('.json') || lower.endsWith('.geojson')) {
-    const text = await blobOrFile.text();
-    const count = parseJsonText(text, baseName);
-    if (count > 0) {
-      stats.addedSegCount += count;
-      stats.processedFileCount++;
-      loadedFileNames.push(baseName);
-    }
-  }
-}
-
-async function handleFiles(fileList) {
-  pushUndoState();
-  const stats = { addedSegCount: 0, processedFileCount: 0 };
-  const total = fileList.length;
-
-  for (let i = 0; i < total; i++) {
-    const file = fileList[i];
-    const pct = Math.round(((i + 1) / total) * 80);
-    setProgress(true, `展開・解析中 (${i + 1}/${total}): ${file.name}`, pct);
-    await new Promise(r => setTimeout(r, 0));
-    await processBlobOrFileRecursively(file, file.name, stats, 0);
-  }
-
-  if (stats.addedSegCount > 0) {
-    if (document.getElementById('chkAutoMergeOnLoad').checked) {
-      setProgress(true, '繋がる海岸線を自動結合中...', 90);
-      await new Promise(r => setTimeout(r, 10));
-      const tol = parseFloat(document.getElementById('mergeTolRange').value) || 0;
-      autoMergeSegments(tol, true);
-    }
-    setProgress(false);
-    refreshAll(true);
-    showToast(`${stats.processedFileCount}ファイルを一括統合（現在 ${segments.length} 区間）`);
-  } else {
-    setProgress(false);
-    undoStack.pop();
-    updateUndoRedoButtons();
-    showToast('有効な海岸線データが見つかりませんでした', true);
-  }
-}
-
-function parseJsonText(jsonText, fileName) {
-  try {
-    const data = JSON.parse(jsonText);
-    let added = 0;
-    if (Array.isArray(data)) {
-      for (const item of data) {
-        if (item && typeof item.p === 'string') {
-          const coords = decodePolyline1e5(item.p);
-          if (coords.length >= 2) {
-            segments.push({
-              id: segIdCounter++,
-              coords,
-              type: item.type || '海岸線',
-              level: '2500',
-              source: fileName
-            });
-            added++;
-          }
-        }
-      }
-    } else if (data && data.type === 'FeatureCollection' && Array.isArray(data.features)) {
-      for (const f of data.features) {
-        if (f.geometry && f.geometry.type === 'LineString') {
-          const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
-          if (coords.length >= 2) {
-            segments.push({
-              id: segIdCounter++,
-              coords,
-              type: (f.properties && f.properties.type) || '海岸線',
-              level: '2500',
-              source: fileName
-            });
-            added++;
-          }
-        }
-      }
-    }
-    return added;
-  } catch (e) {
-    console.error('JSON読込エラー:', e);
-    return 0;
-  }
-}
-
-function parseGmlXmlText(xmlText, fileName) {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(xmlText, 'application/xml');
-  let added = 0;
-
-  const cstNodes = doc.getElementsByTagName('Cstline');
-  if (cstNodes && cstNodes.length > 0) {
-    for (let i = 0; i < cstNodes.length; i++) {
-      const node = cstNodes[i];
-      const typeEl = node.getElementsByTagName('type')[0];
-      const lvlEl  = node.getElementsByTagName('orgGILvl')[0];
-      const posEls = node.getElementsByTagName('gml:posList').length > 0
-        ? node.getElementsByTagName('gml:posList')
-        : node.getElementsByTagName('posList');
-
-      const segType = typeEl ? typeEl.textContent.trim() : '海岸線';
-      const segLvl  = lvlEl ? lvlEl.textContent.trim() : '2500';
-
-      for (let j = 0; j < posEls.length; j++) {
-        const coords = parsePosListText(posEls[j].textContent);
-        if (coords.length >= 2) {
-          segments.push({
-            id: segIdCounter++,
-            coords,
-            type: segType,
-            level: segLvl,
-            source: fileName
-          });
-          added++;
-        }
-      }
-    }
-    return added;
-  }
-
-  const posListNodes = doc.getElementsByTagName('gml:posList').length > 0
-    ? doc.getElementsByTagName('gml:posList')
-    : doc.getElementsByTagName('posList');
-
-  for (let i = 0; i < posListNodes.length; i++) {
-    const coords = parsePosListText(posListNodes[i].textContent);
-    if (coords.length >= 2) {
-      segments.push({
-        id: segIdCounter++,
-        coords,
-        type: '海岸線',
-        level: '25000',
-        source: fileName
-      });
-      added++;
-    }
-  }
-  return added;
-}
-
-function parsePosListText(raw) {
-  const nums = raw.trim().split(/\s+/).map(Number).filter(n => !isNaN(n));
-  const coords = [];
-  for (let i = 0; i + 1 < nums.length; i += 2) {
-    const lat = nums[i];
-    const lng = nums[i + 1];
-    if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-      if (coords.length === 0 ||
-          coords[coords.length - 1][0] !== lat ||
-          coords[coords.length - 1][1] !== lng) {
-        coords.push([lat, lng]);
-      }
-    }
-  }
-  return coords;
-}
-
-// ============================================================================
-// 地域・離島クラスタ自動検出（小笠原・伊豆諸島・本土エリア判別）
-// ============================================================================
-function guessJapanCoastRegionName(lat, lng) {
-  // 小笠原諸島・硫黄島・南鳥島・沖ノ鳥島
-  if (lat < 29.0) {
-    if (lng > 150.0) return '南鳥島周辺';
-    if (lat < 22.0) return '沖ノ鳥島周辺';
-    if (lat < 25.8) return '硫黄島・火山列島周辺';
-    if (lat < 26.9) return '小笠原諸島（母島周辺）';
-    return '小笠原諸島（父島・聟島周辺）';
-  }
-  // 伊豆諸島（北から南へ）
-  if (lat >= 29.0 && lat < 34.95 && lng >= 138.8 && lng <= 140.8) {
-    if (lat < 31.0) return '鳥島・孀婦岩周辺';
-    if (lat < 32.8) return '青ヶ島・ベヨネース列岩周辺';
-    if (lat < 33.4) return '八丈島・八丈小島周辺';
-    if (lat < 33.8) return '御蔵島周辺';
-    if (lat < 34.2) return '三宅島・大野原島周辺';
-    if (lat < 34.33) return '神津島・銭洲周辺';
-    if (lat < 34.48) return '新島・式根島周辺';
-    if (lat < 34.62) return '利島・鵜渡根島周辺';
-    return '伊豆大島周辺';
-  }
-  // 関東本土側の大まかな地域名
-  if (lat >= 34.95 && lat <= 35.38 && lng >= 139.50 && lng <= 139.76) {
-    return '三浦半島・横須賀〜城ヶ島エリア';
-  }
-  if (lat >= 35.10 && lat <= 35.38 && lng >= 139.08 && lng < 139.50) {
-    return '湘南・西湘〜真鶴エリア';
-  }
-  if (lat >= 35.35 && lat <= 35.72 && lng >= 139.60 && lng <= 140.15) {
-    return '東京湾（羽田・都心・浦安・船橋・木更津）';
-  }
-  if (lat >= 34.88 && lat < 35.35 && lng > 139.76 && lng <= 140.45) {
-    return '房総半島（内房・館山・南房総・外房）';
-  }
-  if (lat > 35.35 && lat <= 35.85 && lng > 140.15 && lng <= 141.0) {
-    return '九十九里・銚子エリア';
-  }
-  if (lat > 35.85 && lng >= 140.4) {
-    return '茨城沿岸（鹿島灘・大洗・日立）';
-  }
-  return `沿岸ブロック (${lat.toFixed(2)}°N, ${lng.toFixed(2)}°E)`;
-}
-
-function buildAndRenderClusters() {
-  const listEl = document.getElementById('clusterList');
-  const badgeEl = document.getElementById('clusterCountBadge');
-  if (segments.length === 0) {
-    badgeEl.textContent = '0 ブロック';
-    listEl.innerHTML = '<div style="font-size:11px; color:#64748b; text-align:center; padding:12px;">データがありません</div>';
-    return;
-  }
-
-  // 各区間の中心座標とバウンディングボックスを算出
-  const items = segments.map(s => {
-    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
-    for (const pt of s.coords) {
-      if (pt[0] < minLat) minLat = pt[0];
-      if (pt[0] > maxLat) maxLat = pt[0];
-      if (pt[1] < minLng) minLng = pt[1];
-      if (pt[1] > maxLng) maxLng = pt[1];
-    }
-    return {
-      seg: s,
-      cLat: (minLat + maxLat) * 0.5,
-      cLng: (minLng + maxLng) * 0.5,
-      minLat, maxLat, minLng, maxLng,
-      visited: false
-    };
-  });
-
-  // 空間距離（約12km以内）でクラスタリング
-  const clusters = [];
-  const MERGE_DIST_M = 12000;
-
-  for (let i = 0; i < items.length; i++) {
-    if (items[i].visited) continue;
-    items[i].visited = true;
-    const queue = [items[i]];
-    const members = [items[i]];
-
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      for (let j = 0; j < items.length; j++) {
-        if (items[j].visited) continue;
-        // バウンディングボックス同士の最短距離を概算
-        const dLat = Math.max(0, Math.max(cur.minLat - items[j].maxLat, items[j].minLat - cur.maxLat));
-        const dLng = Math.max(0, Math.max(cur.minLng - items[j].maxLng, items[j].minLng - cur.maxLng));
-        const approxM = Math.hypot(dLat * 111320, dLng * 91000);
-        if (approxM <= MERGE_DIST_M) {
-          items[j].visited = true;
-          queue.push(items[j]);
-          members.push(items[j]);
-        }
-      }
-    }
-
-    let cMinLat = 90, cMaxLat = -90, cMinLng = 180, cMaxLng = -180;
-    let ptsSum = 0;
-    for (const m of members) {
-      if (m.minLat < cMinLat) cMinLat = m.minLat;
-      if (m.maxLat > cMaxLat) cMaxLat = m.maxLat;
-      if (m.minLng < cMinLng) cMinLng = m.minLng;
-      if (m.maxLng > cMaxLng) cMaxLng = m.maxLng;
-      ptsSum += m.seg.coords.length;
-    }
-    const midLat = (cMinLat + cMaxLat) * 0.5;
-    const midLng = (cMinLng + cMaxLng) * 0.5;
-    const label = guessJapanCoastRegionName(midLat, midLng);
-    const isRemote = midLat < 34.95 || midLng > 141.0;
-
-    clusters.push({
-      label,
-      isRemote,
-      segIds: members.map(m => m.seg.id),
-      ptsCount: ptsSum,
-      bounds: [[cMinLat, cMinLng], [cMaxLat, cMaxLng]]
-    });
-  }
-
-  // 離島（isRemote）や区間数の多い順に並べる
-  clusters.sort((a, b) => {
-    if (a.isRemote !== b.isRemote) return a.isRemote ? -1 : 1;
-    return b.segIds.length - a.segIds.length;
-  });
-
-  badgeEl.textContent = `${clusters.length} ブロック`;
-  listEl.innerHTML = '';
-
-  clusters.forEach((cl) => {
-    const div = document.createElement('div');
-    div.className = 'cluster-item' + (cl.isRemote ? ' is-remote' : '');
-
-    const titlePrefix = cl.isRemote ? '🏝️ ' : '📍 ';
-    div.innerHTML = `
-      <div class="cluster-top">
-        <div>
-          <div class="cluster-name">${titlePrefix}${cl.label}</div>
-          <div class="cluster-meta">${cl.segIds.length} 区間 / ${cl.ptsCount.toLocaleString()} 頂点</div>
-        </div>
-      </div>
-      <div class="cluster-actions">
-        <button class="btn btn-outline btn-xs act-zoom">🔍 場所を見る</button>
-        <button class="btn btn-primary btn-xs act-select">☑️ 一括選択</button>
-        <button class="btn btn-danger btn-xs act-delete">🗑️ この地域を削除</button>
-      </div>
-    `;
-
-    div.querySelector('.act-zoom').addEventListener('click', () => {
-      map.fitBounds(cl.bounds, { padding: [40, 40], maxZoom: 13 });
-    });
-
-    div.querySelector('.act-select').addEventListener('click', () => {
-      cl.segIds.forEach(id => selectedIds.add(id));
-      updateSelectionUI();
-      renderMapLayers();
-      map.fitBounds(cl.bounds, { padding: [40, 40], maxZoom: 13 });
-      showToast(`「${cl.label}」の ${cl.segIds.length} 区間を選択しました`);
-    });
-
-    div.querySelector('.act-delete').addEventListener('click', () => {
-      pushUndoState();
-      const idSet = new Set(cl.segIds);
-      segments = segments.filter(s => !idSet.has(s.id));
-      cl.segIds.forEach(id => selectedIds.delete(id));
-      refreshAll();
-      showToast(`「${cl.label}」(${cl.segIds.length}区間) を削除しました`);
-    });
-
-    listEl.appendChild(div);
-  });
-}
-
-// ============================================================================
-// 自動結合ロジック（端点距離マッチング）
+// 3. 地理計算・Web Mercator投影・Douglas-Peucker
 // ============================================================================
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
@@ -1255,690 +587,1493 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function autoMergeSegments(toleranceMeters, skipUndo = false) {
-  if (segments.length < 2) return;
-  if (!skipUndo) pushUndoState();
+function isSegmentClosed(seg) {
+  if (!seg || seg.coords.length < 4) return false;
+  const a = seg.coords[0];
+  const b = seg.coords[seg.coords.length - 1];
+  return haversineMeters(a[0], a[1], b[0], b[1]) <= 2.0;
+}
 
-  const beforeCount = segments.length;
-  const cellSize = 0.001;
-  const working = segments.map(s => ({
-    coords: s.coords.slice(),
-    type: s.type,
-    level: s.level,
-    source: s.source,
-    used: false
-  }));
+function calcLineMeters(coords) {
+  let d = 0;
+  for (let i = 1; i < coords.length; i++) {
+    d += haversineMeters(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+  }
+  return d;
+}
 
-  let mergedAny = true;
-  while (mergedAny) {
-    mergedAny = false;
-    const endpointMap = new Map();
+function latLngToWorldPx(lat, lng, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const x = ((lng + 180) / 360) * scale;
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
+  const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
 
-    const addKey = (lat, lng, idx, isEnd) => {
-      const gx = Math.floor(lng / cellSize);
-      const gy = Math.floor(lat / cellSize);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dy = -1; dy <= 1; dy++) {
-          const k = `${gx + dx},${gy + dy}`;
-          if (!endpointMap.has(k)) endpointMap.set(k, []);
-          endpointMap.get(k).push({ idx, isEnd, lat, lng });
+function worldPxToLatLng(wx, wy, zoom) {
+  const scale = 256 * Math.pow(2, zoom);
+  const lng = (wx / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * wy) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat, lng };
+}
+
+function latLngToScreen(lat, lng) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const cWorld = latLngToWorldPx(mapState.centerLat, mapState.centerLng, mapState.zoom);
+  const pWorld = latLngToWorldPx(lat, lng, mapState.zoom);
+  return {
+    x: w * 0.5 + (pWorld.x - cWorld.x),
+    y: h * 0.5 + (pWorld.y - cWorld.y)
+  };
+}
+
+function screenToLatLng(sx, sy) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  const cWorld = latLngToWorldPx(mapState.centerLat, mapState.centerLng, mapState.zoom);
+  const wx = cWorld.x + (sx - w * 0.5);
+  const wy = cWorld.y + (sy - h * 0.5);
+  return worldPxToLatLng(wx, wy, mapState.zoom);
+}
+
+function perpDistMeters(pt, a, b) {
+  const latS = 111320;
+  const lngS = 111320 * Math.cos(((a[0] + b[0]) * 0.5) * Math.PI / 180);
+  const x = pt[1] * lngS, y = pt[0] * latS;
+  const x1 = a[1] * lngS, y1 = a[0] * latS;
+  const x2 = b[1] * lngS, y2 = b[0] * latS;
+  const dx = x2 - x1, dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return Math.hypot(x - x1, y - y1);
+  const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / lenSq));
+  return Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
+}
+
+function douglasPeucker(coords, tolMeters) {
+  if (tolMeters <= 0 || coords.length <= 2) return coords.slice();
+  let maxD = 0, idx = 0;
+  const end = coords.length - 1;
+  for (let i = 1; i < end; i++) {
+    const d = perpDistMeters(coords[i], coords[0], coords[end]);
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD > tolMeters) {
+    const l = douglasPeucker(coords.slice(0, idx + 1), tolMeters);
+    const r = douglasPeucker(coords.slice(idx), tolMeters);
+    return l.slice(0, -1).concat(r);
+  }
+  return [coords[0], coords[end]];
+}
+
+// Google Encoded Polyline (1e5)
+function encodeNum(num) {
+  let s = num << 1;
+  if (num < 0) s = ~s;
+  let out = '';
+  while (s >= 0x20) {
+    out += String.fromCharCode((0x20 | (s & 0x1f)) + 63);
+    s >>= 5;
+  }
+  out += String.fromCharCode(s + 63);
+  return out;
+}
+
+function encodePolyline(coords) {
+  let pLat = 0, pLng = 0, out = '';
+  for (const pt of coords) {
+    const lat = Math.round(pt[0] * 1e5);
+    const lng = Math.round(pt[1] * 1e5);
+    out += encodeNum(lat - pLat) + encodeNum(lng - pLng);
+    pLat = lat; pLng = lng;
+  }
+  return out;
+}
+
+function decodePolyline(str) {
+  let idx = 0, lat = 0, lng = 0, pts = [];
+  while (idx < str.length) {
+    let b, sh = 0, res = 0;
+    do { b = str.charCodeAt(idx++) - 63; res |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+    lat += (res & 1) ? ~(res >> 1) : (res >> 1);
+    sh = 0; res = 0;
+    do { b = str.charCodeAt(idx++) - 63; res |= (b & 0x1f) << sh; sh += 5; } while (b >= 0x20);
+    lng += (res & 1) ? ~(res >> 1) : (res >> 1);
+    pts.push([lat / 1e5, lng / 1e5]);
+  }
+  return pts;
+}
+
+// ============================================================================
+// 4. 外部ライブラリ不要の純粋JS ZIP展開・XML/JSONパーサ
+// ============================================================================
+async function extractZipEntries(arrayBuffer) {
+  const view = new DataView(arrayBuffer);
+  const len = arrayBuffer.byteLength;
+  let eocdOffset = -1;
+  const minSearch = Math.max(0, len - 65557);
+  for (let i = len - 22; i >= minSearch; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) throw new Error('ZIPヘッダが見つかりません');
+
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  let cdOffset = view.getUint32(eocdOffset + 16, true);
+  const decoder = new TextDecoder('utf-8');
+  const results = [];
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (cdOffset + 46 > len) break;
+    if (view.getUint32(cdOffset, true) !== 0x02014b50) break;
+
+    const method = view.getUint16(cdOffset + 10, true);
+    const compSize = view.getUint32(cdOffset + 20, true);
+    const fnLen = view.getUint16(cdOffset + 28, true);
+    const exLen = view.getUint16(cdOffset + 30, true);
+    const cmLen = view.getUint16(cdOffset + 32, true);
+    const localHeaderOffset = view.getUint32(cdOffset + 42, true);
+
+    const fnBytes = new Uint8Array(arrayBuffer, cdOffset + 46, fnLen);
+    const fileName = decoder.decode(fnBytes);
+    cdOffset += 46 + fnLen + exLen + cmLen;
+
+    if (fileName.endsWith('/') || compSize === 0) continue;
+    if (localHeaderOffset + 30 > len) continue;
+    if (view.getUint32(localHeaderOffset, true) !== 0x04034b50) continue;
+
+    const localFnLen = view.getUint16(localHeaderOffset + 26, true);
+    const localExLen = view.getUint16(localHeaderOffset + 28, true);
+    const dataStart = localHeaderOffset + 30 + localFnLen + localExLen;
+    if (dataStart + compSize > len) continue;
+
+    const compSlice = new Uint8Array(arrayBuffer, dataStart, compSize);
+    let rawBuf = null;
+    if (method === 0) {
+      rawBuf = compSlice.slice().buffer;
+    } else if (method === 8) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('このブラウザはZIP展開(Deflate)に未対応です');
+      }
+      const ds = new DecompressionStream('deflate-raw');
+      const stream = new Blob([compSlice]).stream().pipeThrough(ds);
+      rawBuf = await new Response(stream).arrayBuffer();
+    }
+    if (rawBuf) {
+      results.push({ name: fileName, buffer: rawBuf });
+    }
+  }
+  return results;
+}
+
+async function processBufferRecursive(buffer, fileName, stats, depth = 0) {
+  if (depth > 8) return;
+  const base = fileName.split('/').pop();
+  const lower = base.toLowerCase();
+
+  if (lower.endsWith('.zip')) {
+    try {
+      const entries = await extractZipEntries(buffer);
+      for (const ent of entries) {
+        await processBufferRecursive(ent.buffer, ent.name, stats, depth + 1);
+      }
+    } catch (e) {
+      console.error('ZIP展開失敗:', base, e);
+      toast(`ZIP展開エラー: ${base}`, true);
+    }
+  } else if (lower.endsWith('.xml') || lower.endsWith('.gml')) {
+    const text = new TextDecoder('utf-8').decode(buffer);
+    const cnt = parseXmlGml(text, base);
+    if (cnt > 0) {
+      stats.files++;
+      stats.segs += cnt;
+    }
+  } else if (lower.endsWith('.json') || lower.endsWith('.geojson')) {
+    const text = new TextDecoder('utf-8').decode(buffer);
+    const cnt = parseJsonFile(text, base);
+    if (cnt > 0) {
+      stats.files++;
+      stats.segs += cnt;
+    }
+  }
+}
+
+function parseXmlGml(xmlText, fileName) {
+  const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+  let added = 0;
+
+  const cstNodes = doc.getElementsByTagName('Cstline');
+  if (cstNodes && cstNodes.length > 0) {
+    for (let i = 0; i < cstNodes.length; i++) {
+      const node = cstNodes[i];
+      const tEl = node.getElementsByTagName('type')[0];
+      const lEl = node.getElementsByTagName('orgGILvl')[0];
+      const pEls = node.getElementsByTagName('gml:posList').length
+        ? node.getElementsByTagName('gml:posList')
+        : node.getElementsByTagName('posList');
+
+      const segType = tEl ? tEl.textContent.trim() : '海岸線';
+      const segLvl = lEl ? lEl.textContent.trim() : '2500';
+
+      for (let j = 0; j < pEls.length; j++) {
+        const coords = parsePosList(pEls[j].textContent);
+        if (coords.length >= 2) {
+          segments.push({ id: segIdSeq++, coords, type: segType, level: segLvl, source: fileName });
+          added++;
         }
       }
-    };
-
-    for (let i = 0; i < working.length; i++) {
-      if (working[i].used) continue;
-      const c = working[i].coords;
-      addKey(c[0][0], c[0][1], i, false);
-      addKey(c[c.length - 1][0], c[c.length - 1][1], i, true);
     }
+    return added;
+  }
 
+  const pNodes = doc.getElementsByTagName('gml:posList').length
+    ? doc.getElementsByTagName('gml:posList')
+    : doc.getElementsByTagName('posList');
+  for (let i = 0; i < pNodes.length; i++) {
+    const coords = parsePosList(pNodes[i].textContent);
+    if (coords.length >= 2) {
+      segments.push({ id: segIdSeq++, coords, type: '海岸線', level: '25000', source: fileName });
+      added++;
+    }
+  }
+  return added;
+}
+
+function parsePosList(raw) {
+  const nums = raw.trim().split(/\s+/).map(Number).filter(n => !isNaN(n));
+  const out = [];
+  for (let i = 0; i + 1 < nums.length; i += 2) {
+    const lat = nums[i], lng = nums[i + 1];
+    if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      if (!out.length || out[out.length - 1][0] !== lat || out[out.length - 1][1] !== lng) {
+        out.push([lat, lng]);
+      }
+    }
+  }
+  return out;
+}
+
+function parseJsonFile(jsonText, fileName) {
+  try {
+    const data = JSON.parse(jsonText);
+    let added = 0;
+    if (Array.isArray(data)) {
+      for (const item of data) {
+        if (item && typeof item.p === 'string') {
+          const coords = decodePolyline(item.p);
+          if (coords.length >= 2) {
+            segments.push({ id: segIdSeq++, coords, type: item.type || '海岸線', level: '2500', source: fileName });
+            added++;
+          }
+        }
+      }
+    } else if (data && data.type === 'FeatureCollection' && Array.isArray(data.features)) {
+      for (const f of data.features) {
+        if (f.geometry && f.geometry.type === 'LineString') {
+          const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
+          if (coords.length >= 2) {
+            segments.push({ id: segIdSeq++, coords, type: (f.properties && f.properties.type) || '海岸線', level: '2500', source: fileName });
+            added++;
+          }
+        }
+      }
+    }
+    return added;
+  } catch (e) {
+    return 0;
+  }
+}
+
+async function handleFileInput(files) {
+  if (!files || !files.length) return;
+  saveUndo();
+  const stats = { files: 0, segs: 0 };
+  toast('ファイル展開・読込中...');
+  await new Promise(r => setTimeout(r, 20));
+
+  for (const file of files) {
+    const buf = await file.arrayBuffer();
+    await processBufferRecursive(buf, file.name, stats, 0);
+  }
+
+  if (stats.segs > 0) {
+    autoMergeNearEndpoints(1.5, true);
+    refreshAll(true);
+    toast(`${stats.files}ファイル読込完了（${segments.length}区間）`);
+  } else {
+    undoStack.pop();
+    updateButtons();
+    toast('有効な海岸線データがありませんでした', true);
+  }
+}
+
+// ============================================================================
+// 5. 近接端点結合 & 手動X/Y延長交点検索・切替
+// ============================================================================
+function autoMergeNearEndpoints(tolMeters = 1.5, skipUndo = false) {
+  if (segments.length < 2) return;
+  if (!skipUndo) saveUndo();
+  const before = segments.length;
+  const working = segments.map(s => ({ ...s, coords: s.coords.slice(), used: false }));
+
+  let changed = true;
+  while (changed) {
+    changed = false;
     for (let i = 0; i < working.length; i++) {
-      if (working[i].used) continue;
+      if (working[i].used || isSegmentClosed(working[i])) continue;
       const cA = working[i].coords;
       const endsA = [
         { isEnd: false, pt: cA[0] },
         { isEnd: true,  pt: cA[cA.length - 1] }
       ];
-
-      let bestMatch = null;
-      let bestDist = toleranceMeters + 0.0001;
-
-      for (const ea of endsA) {
-        const gx = Math.floor(ea.pt[1] / cellSize);
-        const gy = Math.floor(ea.pt[0] / cellSize);
-        const candidates = endpointMap.get(`${gx},${gy}`) || [];
-
-        for (const cand of candidates) {
-          if (cand.idx === i || working[cand.idx].used) continue;
-          const d = haversineMeters(ea.pt[0], ea.pt[1], cand.lat, cand.lng);
-          if (d <= toleranceMeters && d < bestDist) {
-            bestDist = d;
-            bestMatch = { aIsEnd: ea.isEnd, bIdx: cand.idx, bIsEnd: cand.isEnd };
+      let best = null, bestD = tolMeters + 0.001;
+      for (let j = i + 1; j < working.length; j++) {
+        if (working[j].used || isSegmentClosed(working[j])) continue;
+        const cB = working[j].coords;
+        const endsB = [
+          { isEnd: false, pt: cB[0] },
+          { isEnd: true,  pt: cB[cB.length - 1] }
+        ];
+        for (const ea of endsA) {
+          for (const eb of endsB) {
+            const d = haversineMeters(ea.pt[0], ea.pt[1], eb.pt[0], eb.pt[1]);
+            if (d <= tolMeters && d < bestD) {
+              bestD = d;
+              best = { aEnd: ea.isEnd, j, bEnd: eb.isEnd };
+            }
           }
         }
       }
-
-      if (bestMatch) {
-        const b = working[bestMatch.bIdx];
-        let seqA = working[i].coords.slice();
-        let seqB = b.coords.slice();
-
-        if (!bestMatch.aIsEnd) seqA.reverse();
-        if (bestMatch.bIsEnd) seqB.reverse();
-
-        const joined = seqA.concat(seqB.slice(1));
-        working[i].coords = joined;
-        if (working[i].type !== b.type) working[i].type = '結合済み';
-        b.used = true;
-        mergedAny = true;
+      if (best) {
+        let sA = working[i].coords.slice();
+        let sB = working[best.j].coords.slice();
+        if (!best.aEnd) sA.reverse();
+        if (best.bEnd) sB.reverse();
+        working[i].coords = sA.concat(sB.slice(1));
+        working[best.j].used = true;
+        changed = true;
       }
     }
   }
 
-  const nextSegments = [];
-  for (const w of working) {
-    if (!w.used && w.coords.length >= 2) {
-      nextSegments.push({
-        id: segIdCounter++,
-        coords: w.coords,
-        type: w.type,
-        level: w.level,
-        source: w.source
-      });
-    }
-  }
-
-  segments = nextSegments;
+  segments = working.filter(w => !w.used && w.coords.length >= 2).map(w => ({
+    id: segIdSeq++,
+    coords: w.coords,
+    type: w.type,
+    level: w.level,
+    source: w.source
+  }));
   selectedIds.clear();
   if (!skipUndo) {
     refreshAll();
-    showToast(`結合完了: ${beforeCount} 区間 → ${segments.length} 区間に統合しました`);
+    toast(`${before}区間 → ${segments.length}区間に結合しました`);
   }
 }
 
-// ============================================================================
-// 頂点間引き（Douglas-Peucker法）
-// ============================================================================
-function perpendicularDistanceMeters(pt, lineStart, lineEnd) {
-  const latScale = 111320;
-  const lngScale = 111320 * Math.cos(((lineStart[0] + lineEnd[0]) * 0.5) * Math.PI / 180);
-
-  const x = pt[1] * lngScale;
-  const y = pt[0] * latScale;
-  const x1 = lineStart[1] * lngScale;
-  const y1 = lineStart[0] * latScale;
-  const x2 = lineEnd[1] * lngScale;
-  const y2 = lineEnd[0] * latScale;
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(x - x1, y - y1);
-
-  let t = ((x - x1) * dx + (y - y1) * dy) / lenSq;
-  t = Math.max(0, Math.min(1, t));
-  const projX = x1 + t * dx;
-  const projY = y1 + t * dy;
-  return Math.hypot(x - projX, y - projY);
+/**
+ * パターンA：端点A (lat1, lng1) と 端点B (lat2, lng2) のX/Y延長交点候補を返す
+ * 候補0: 交点1 (lat1, lng2) -> AからX(経度)方向へ水平延長 × BからY(緯度)方向へ垂直延長
+ * 候補1: 交点2 (lat2, lng1) -> AからY(緯度)方向へ垂直延長 × BからX(経度)方向へ水平延長
+ * 候補2: 直線接続（交点なし）
+ */
+function getXYConnectionCandidates() {
+  if (!endpointA || !endpointB) return [];
+  const p1 = [endpointA.lat, endpointA.lng];
+  const p2 = [endpointB.lat, endpointB.lng];
+  const corner1 = [endpointA.lat, endpointB.lng]; // (X2, Y1)
+  const corner2 = [endpointB.lat, endpointA.lng]; // (X1, Y2)
+  return [
+    { name: '交点1 (X2, Y1)', corner: corner1, path: [p1, corner1, p2] },
+    { name: '交点2 (X1, Y2)', corner: corner2, path: [p1, corner2, p2] },
+    { name: '直線接続',       corner: null,    path: [p1, p2] }
+  ];
 }
 
-function douglasPeucker(coords, toleranceMeters) {
-  if (toleranceMeters <= 0 || coords.length <= 2) return coords.slice();
+function resetEndpoints(doRender = true) {
+  endpointA = null;
+  endpointB = null;
+  xyCandidateIndex = 0;
+  updateXYUI();
+  if (doRender) requestRender();
+}
 
-  let maxDist = 0;
-  let index = 0;
-  const end = coords.length - 1;
+function updateXYUI() {
+  const boxA = document.getElementById('epBoxA');
+  const boxB = document.getElementById('epBoxB');
+  const txtA = document.getElementById('epCoordA');
+  const txtB = document.getElementById('epCoordB');
+  const lbl  = document.getElementById('xyModeLabel');
 
-  for (let i = 1; i < end; i++) {
-    const d = perpendicularDistanceMeters(coords[i], coords[0], coords[end]);
-    if (d > maxDist) {
-      index = i;
-      maxDist = d;
-    }
-  }
+  boxA.className = 'ep-badge' + (endpointA ? ' set-a' : '');
+  boxB.className = 'ep-badge' + (endpointB ? ' set-b' : '');
 
-  if (maxDist > toleranceMeters) {
-    const left = douglasPeucker(coords.slice(0, index + 1), toleranceMeters);
-    const right = douglasPeucker(coords.slice(index), toleranceMeters);
-    return left.slice(0, -1).concat(right);
+  txtA.textContent = endpointA ? `${endpointA.lat.toFixed(5)}, ${endpointA.lng.toFixed(5)}` : '未選択（地図をタップ）';
+  txtB.textContent = endpointB ? `${endpointB.lat.toFixed(5)}, ${endpointB.lng.toFixed(5)}` : '未選択（地図をタップ）';
+
+  const cands = getXYConnectionCandidates();
+  const ready = cands.length > 0;
+  document.getElementById('btnSwitchXY').disabled = !ready;
+  document.getElementById('btnApplyConnect').disabled = !ready;
+
+  if (ready) {
+    lbl.textContent = cands[xyCandidateIndex % cands.length].name;
   } else {
-    return [coords[0], coords[end]];
+    lbl.textContent = '2つの端点を選択してください';
   }
 }
 
-function calcPolylineLengthMeters(coords) {
-  let sum = 0;
-  for (let i = 1; i < coords.length; i++) {
-    sum += haversineMeters(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+function applyXYConnection() {
+  if (!endpointA || !endpointB) return;
+  const cands = getXYConnectionCandidates();
+  const chosen = cands[xyCandidateIndex % cands.length];
+  if (!chosen) return;
+
+  const idxA = segments.findIndex(s => s.id === endpointA.segId);
+  const idxB = segments.findIndex(s => s.id === endpointB.segId);
+  if (idxA < 0 || idxB < 0) {
+    resetEndpoints();
+    return;
   }
-  return sum;
-}
 
-function getProcessedSegmentsForExport() {
-  const tol = parseFloat(document.getElementById('simplifyRange').value) || 0;
-  const minLen = parseFloat(document.getElementById('minLenRange').value) || 0;
+  saveUndo();
 
-  const result = [];
-  for (const s of segments) {
-    const len = calcPolylineLengthMeters(s.coords);
-    if (minLen > 0 && len < minLen) continue;
-
-    const isClosed = s.coords.length >= 4 &&
-      haversineMeters(s.coords[0][0], s.coords[0][1], s.coords[s.coords.length - 1][0], s.coords[s.coords.length - 1][1]) < 0.5;
-
-    let simplified = douglasPeucker(s.coords, tol);
-    if (isClosed && simplified.length >= 3) {
-      simplified[simplified.length - 1] = [simplified[0][0], simplified[0][1]];
+  // 同じポリラインの両端を繋いで閉ループ化する場合
+  if (endpointA.segId === endpointB.segId) {
+    const seg = segments[idxA];
+    let seq = seg.coords.slice();
+    // endpointAが終端側で、endpointBが始端側になるよう揃える
+    if (!endpointA.isEnd && endpointB.isEnd) {
+      seq.reverse();
     }
-    if (simplified.length >= 2) {
-      result.push({
-        ...s,
-        coords: simplified
-      });
+    const bridge = chosen.corner ? [chosen.corner, seq[0]] : [seq[0]];
+    const closedCoords = seq.concat(bridge);
+    segments[idxA] = {
+      ...seg,
+      id: segIdSeq++,
+      coords: closedCoords,
+      type: '閉ループ済'
+    };
+    resetEndpoints(false);
+    refreshAll();
+    toast(`${chosen.name} で閉じたポリゴンを作成しました`);
+    return;
+  }
+
+  // 異なる2本のポリラインを端点Aと端点Bで連結する場合
+  const segA = segments[idxA];
+  const segB = segments[idxB];
+  let seqA = segA.coords.slice();
+  let seqB = segB.coords.slice();
+
+  // seqAの末尾がendpointA、seqBの先頭がendpointBになるように向きを調整
+  if (!endpointA.isEnd) seqA.reverse();
+  if (endpointB.isEnd) seqB.reverse();
+
+  const mergedCoords = chosen.corner
+    ? seqA.concat([chosen.corner], seqB)
+    : seqA.concat(seqB);
+
+  const newSeg = {
+    id: segIdSeq++,
+    coords: mergedCoords,
+    type: segA.type,
+    level: segA.level,
+    source: segA.source
+  };
+
+  segments = segments.filter(s => s.id !== segA.id && s.id !== segB.id);
+  segments.push(newSeg);
+  selectedIds.clear();
+  selectedIds.add(newSeg.id);
+  resetEndpoints(false);
+  refreshAll();
+  toast(`${chosen.name} で2区間を結合しました`);
+}
+
+// ============================================================================
+// 6. 地域・離島クラスタ自動検出（小笠原・伊豆諸島・本土エリア）
+// ============================================================================
+function guessRegionName(lat, lng) {
+  if (lat < 29.0) {
+    if (lng > 150.0) return '南鳥島周辺';
+    if (lat < 22.0) return '沖ノ鳥島周辺';
+    if (lat < 25.8) return '硫黄島・火山列島';
+    return '小笠原諸島（父島・母島）';
+  }
+  if (lat >= 29.0 && lat < 34.95 && lng >= 138.8 && lng <= 140.8) {
+    if (lat < 33.4) return '八丈島・青ヶ島周辺';
+    if (lat < 34.2) return '三宅島・御蔵島周辺';
+    if (lat < 34.5) return '新島・式根島・神津島';
+    return '伊豆大島・利島周辺';
+  }
+  if (lat >= 34.95 && lat <= 35.38 && lng >= 139.50 && lng <= 139.76) return '三浦半島・横須賀エリア';
+  if (lat >= 35.10 && lat <= 35.38 && lng >= 139.08 && lng < 139.50) return '湘南・西湘〜真鶴エリア';
+  if (lat >= 35.35 && lat <= 35.72 && lng >= 139.60 && lng <= 140.15) return '東京湾（都心・船橋・木更津）';
+  if (lat >= 34.88 && lat < 35.35 && lng > 139.76 && lng <= 140.45) return '房総半島（館山・南房総・外房）';
+  if (lat > 35.35 && lat <= 35.85 && lng > 140.15 && lng <= 141.0) return '九十九里・銚子エリア';
+  if (lat > 35.85 && lng >= 140.4) return '茨城沿岸（鹿島灘・大洗）';
+  return `沿岸ブロック (${lat.toFixed(2)}°N, ${lng.toFixed(2)}°E)`;
+}
+
+function renderClusters() {
+  const listEl = document.getElementById('clusterList');
+  const badgeEl = document.getElementById('clusterBadge');
+  if (!segments.length) {
+    badgeEl.textContent = '0件';
+    listEl.innerHTML = '<div style="color:#64748b;font-size:11px;">ファイルを読み込むと地域ごとに自動分類されます</div>';
+    return;
+  }
+
+  const items = segments.map(s => {
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    for (const p of s.coords) {
+      if (p[0] < minLat) minLat = p[0];
+      if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1];
+      if (p[1] > maxLng) maxLng = p[1];
     }
-  }
-  return result;
-}
+    return { seg: s, minLat, maxLat, minLng, maxLng, visited: false };
+  });
 
-// ============================================================================
-// Google Encoded Polyline エンコーダ / デコーダ（1e5精度：既存サイト互換）
-// ============================================================================
-function encodeSignedNumber(num) {
-  let sgnNum = num << 1;
-  if (num < 0) sgnNum = ~sgnNum;
-  let encoded = '';
-  while (sgnNum >= 0x20) {
-    encoded += String.fromCharCode((0x20 | (sgnNum & 0x1f)) + 63);
-    sgnNum >>= 5;
-  }
-  encoded += String.fromCharCode(sgnNum + 63);
-  return encoded;
-}
-
-function encodePolyline1e5(coords) {
-  let prevLat = 0;
-  let prevLng = 0;
-  let result = '';
-
-  for (const pt of coords) {
-    const lat = Math.round(pt[0] * 1e5);
-    const lng = Math.round(pt[1] * 1e5);
-    const dLat = lat - prevLat;
-    const dLng = lng - prevLng;
-    prevLat = lat;
-    prevLng = lng;
-    result += encodeSignedNumber(dLat) + encodeSignedNumber(dLng);
-  }
-  return result;
-}
-
-function decodePolyline1e5(str) {
-  let index = 0, lat = 0, lng = 0, points = [];
-  while (index < str.length) {
-    let b, shift = 0, result = 0;
-    do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
-    lat += (result & 1) ? ~(result >> 1) : (result >> 1);
-    shift = 0; result = 0;
-    do { b = str.charCodeAt(index++) - 63; result |= (b & 0x1f) << shift; shift += 5; } while (b >= 0x20);
-    lng += (result & 1) ? ~(result >> 1) : (result >> 1);
-    points.push([lat / 1e5, lng / 1e5]);
-  }
-  return points;
-}
-
-// ============================================================================
-// 地図描画＆インタラクション
-// ============================================================================
-function renderMapLayers() {
-  baseLayerGroup.clearLayers();
-  highlightLayerGroup.clearLayers();
-  vertexLayerGroup.clearLayers();
-
-  const simplifyTol = parseFloat(document.getElementById('simplifyRange').value) || 0;
-  const minLen = parseFloat(document.getElementById('minLenRange').value) || 0;
-  const isPreview = activeMainTab === 'preview';
-  const showVertices = isPreview && document.getElementById('chkShowVertices').checked;
-
-  for (const seg of segments) {
-    if (isPreview && minLen > 0 && calcPolylineLengthMeters(seg.coords) < minLen) {
-      continue;
+  const clusters = [];
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].visited) continue;
+    items[i].visited = true;
+    const q = [items[i]], grp = [items[i]];
+    while (q.length) {
+      const cur = q.shift();
+      for (let j = 0; j < items.length; j++) {
+        if (items[j].visited) continue;
+        const dLat = Math.max(0, Math.max(cur.minLat - items[j].maxLat, items[j].minLat - cur.maxLat));
+        const dLng = Math.max(0, Math.max(cur.minLng - items[j].maxLng, items[j].minLng - cur.maxLng));
+        if (Math.hypot(dLat * 111320, dLng * 91000) <= 12000) {
+          items[j].visited = true;
+          q.push(items[j]);
+          grp.push(items[j]);
+        }
+      }
     }
-
-    const isSelected = selectedIds.has(seg.id);
-    const displayCoords = simplifyTol > 0 ? douglasPeucker(seg.coords, simplifyTol) : seg.coords;
-
-    let baseColor = seg.type === 'その他' ? '#f59e0b' : '#00e5ff';
-    if (isPreview) baseColor = '#10b981';
-
-    const line = L.polyline(displayCoords, {
-      renderer: baseCanvasRenderer,
-      color: isSelected ? '#ff2a55' : baseColor,
-      weight: isSelected ? 4.5 : (isPreview ? 3.0 : 2.5),
-      opacity: isSelected ? 1.0 : 0.9
+    let cMinLat = 90, cMaxLat = -90, cMinLng = 180, cMaxLng = -180, pts = 0;
+    for (const m of grp) {
+      if (m.minLat < cMinLat) cMinLat = m.minLat;
+      if (m.maxLat > cMaxLat) cMaxLat = m.maxLat;
+      if (m.minLng < cMinLng) cMinLng = m.minLng;
+      if (m.maxLng > cMaxLng) cMaxLng = m.maxLng;
+      pts += m.seg.coords.length;
+    }
+    const midLat = (cMinLat + cMaxLat) * 0.5;
+    const midLng = (cMinLng + cMaxLng) * 0.5;
+    const isRemote = midLat < 34.95 || midLng > 141.0;
+    clusters.push({
+      name: guessRegionName(midLat, midLng),
+      isRemote,
+      segIds: grp.map(m => m.seg.id),
+      pts,
+      bounds: { minLat: cMinLat, maxLat: cMaxLat, minLng: cMinLng, maxLng: cMaxLng }
     });
+  }
 
-    line.on('click', (e) => {
-      L.DomEvent.stopPropagation(e);
-      handleSegmentClick(seg, e.latlng);
+  clusters.sort((a, b) => (a.isRemote === b.isRemote ? b.segIds.length - a.segIds.length : (a.isRemote ? -1 : 1)));
+  badgeEl.textContent = `${clusters.length}件`;
+  listEl.innerHTML = '';
+
+  for (const cl of clusters) {
+    const div = document.createElement('div');
+    div.className = 'cluster-item' + (cl.isRemote ? ' remote' : '');
+    div.innerHTML = `
+      <div class="cluster-info">
+        <b>${cl.isRemote ? '🏝️ ' : '📍 '}${cl.name}</b>
+        <span>${cl.segIds.length}区間 / ${cl.pts.toLocaleString()}頂点</span>
+      </div>
+      <div class="cluster-btns">
+        <button class="btn btn-ghost btn-sm act-zoom" style="padding:4px 7px;">表示</button>
+        <button class="btn btn-red btn-sm act-del" style="padding:4px 7px;">削除</button>
+      </div>
+    `;
+    div.querySelector('.act-zoom').addEventListener('click', () => {
+      fitBoundsRect(cl.bounds);
     });
+    div.querySelector('.act-del').addEventListener('click', () => {
+      saveUndo();
+      const delSet = new Set(cl.segIds);
+      segments = segments.filter(s => !delSet.has(s.id));
+      cl.segIds.forEach(id => selectedIds.delete(id));
+      refreshAll();
+      toast(`「${cl.name}」を削除しました`);
+    });
+    listEl.appendChild(div);
+  }
+}
 
-    line.addTo(baseLayerGroup);
+// ============================================================================
+// 7. Canvas地図レンダリング（タイル＋海面透過マスク＋端点＋X/Y延長交点）
+// ============================================================================
+function getTileImage(mode, z, x, y) {
+  const maxT = Math.pow(2, z);
+  if (y < 0 || y >= maxT) return null;
+  const wx = ((x % maxT) + maxT) % maxT;
+  const key = `${mode}/${z}/${wx}/${y}`;
+  if (tileCache.has(key)) return tileCache.get(key);
 
-    if (isSelected) {
-      const glow = L.polyline(displayCoords, {
-        color: '#ff2a55',
-        weight: 8,
-        opacity: 0.28,
-        interactive: false
-      });
-      glow.addTo(highlightLayerGroup);
-    }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  const entry = { img, loaded: false, error: false };
+  tileCache.set(key, entry);
 
-    if (showVertices && map.getZoom() >= 13) {
-      for (const pt of displayCoords) {
-        L.circleMarker(pt, {
-          renderer: baseCanvasRenderer,
-          radius: 2.5,
-          color: '#ffffff',
-          fillColor: '#059669',
-          fillOpacity: 1,
-          weight: 1,
-          interactive: false
-        }).addTo(vertexLayerGroup);
+  img.onload = () => { entry.loaded = true; requestRender(); };
+  img.onerror = () => { entry.error = true; };
+
+  if (mode === 'photo') {
+    img.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${wx}/${y}.jpg`;
+  } else if (mode === 'pale') {
+    img.src = `https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${wx}/${y}.png`;
+  }
+  return entry;
+}
+
+function resizeCanvas() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function requestRender() {
+  if (renderScheduled) return;
+  renderScheduled = true;
+  requestAnimationFrame(() => {
+    renderScheduled = false;
+    drawMap();
+  });
+}
+
+let dragBoxRect = null; // { x1, y1, x2, y2 }
+
+function drawMap() {
+  resizeCanvas();
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (w === 0 || h === 0) return;
+
+  // 1. 背景クリア
+  ctx.fillStyle = '#081226';
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. 地図タイル描画（オンライン時）＋グリッド線
+  const tz = Math.max(2, Math.min(18, Math.round(mapState.zoom)));
+  const scaleFactor = Math.pow(2, mapState.zoom - tz);
+  const tileSize = 256 * scaleFactor;
+  const cWorld = latLngToWorldPx(mapState.centerLat, mapState.centerLng, tz);
+
+  if (tileMode !== 'grid') {
+    const startX = Math.floor((cWorld.x - (w * 0.5) / scaleFactor) / 256);
+    const endX   = Math.floor((cWorld.x + (w * 0.5) / scaleFactor) / 256);
+    const startY = Math.floor((cWorld.y - (h * 0.5) / scaleFactor) / 256);
+    const endY   = Math.floor((cWorld.y + (h * 0.5) / scaleFactor) / 256);
+
+    for (let tx = startX; tx <= endX; tx++) {
+      for (let ty = startY; ty <= endY; ty++) {
+        const sx = w * 0.5 + (tx * 256 - cWorld.x) * scaleFactor;
+        const sy = h * 0.5 + (ty * 256 - cWorld.y) * scaleFactor;
+        const ent = getTileImage(tileMode, tz, tx, ty);
+        if (ent && ent.loaded) {
+          ctx.drawImage(ent.img, sx, sy, tileSize + 0.6, tileSize + 0.6);
+        }
       }
     }
   }
-}
 
-map.on('zoomend', () => {
-  if (activeMainTab === 'preview' && document.getElementById('chkShowVertices').checked) {
-    renderMapLayers();
+  // 緯度経度グリッド（タイル未読込時や交点確認時の基準線として常に薄く表示）
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1;
+  const step = mapState.zoom >= 13 ? 0.01 : (mapState.zoom >= 10 ? 0.1 : 1.0);
+  const tl = screenToLatLng(0, 0);
+  const br = screenToLatLng(w, h);
+  for (let lat = Math.floor(br.lat / step) * step; lat <= tl.lat; lat += step) {
+    const p = latLngToScreen(lat, mapState.centerLng);
+    ctx.beginPath(); ctx.moveTo(0, p.y); ctx.lineTo(w, p.y); ctx.stroke();
   }
-});
+  for (let lng = Math.floor(tl.lng / step) * step; lng <= br.lng; lng += step) {
+    const p = latLngToScreen(mapState.centerLat, lng);
+    ctx.beginPath(); ctx.moveTo(p.x, 0); ctx.lineTo(p.x, h); ctx.stroke();
+  }
 
-function handleSegmentClick(seg, clickLatLng) {
-  if (currentMode === 'click') {
-    if (selectedIds.has(seg.id)) {
-      selectedIds.delete(seg.id);
-    } else {
-      selectedIds.add(seg.id);
+  const simpTol = parseFloat(document.getElementById('rngSimplify').value) || 0;
+  const minLen = parseFloat(document.getElementById('rngMinLen').value) || 0;
+
+  // 3. プレビューモード：海面透過マスクシミュレーション（既存サイトと同じ destination-out 方式）
+  if (activeTab === 'preview' && showSeaMaskPreview && segments.length > 0) {
+    const off = document.createElement('canvas');
+    off.width = w;
+    off.height = h;
+    const octx = off.getContext('2d');
+
+    // 海側ベース色（水深レイヤー想定のシアンブルー）
+    octx.fillStyle = 'rgba(14, 165, 233, 0.36)';
+    octx.fillRect(0, 0, w, h);
+
+    // 閉じた陸地ポリゴンを destination-out でくり抜く（陸地は航空写真がそのまま透ける）
+    octx.globalCompositeOperation = 'destination-out';
+    octx.fillStyle = '#000';
+    for (const seg of segments) {
+      if (!isSegmentClosed(seg)) continue;
+      if (minLen > 0 && calcLineMeters(seg.coords) < minLen) continue;
+      const pts = simpTol > 0 ? douglasPeucker(seg.coords, simpTol) : seg.coords;
+      octx.beginPath();
+      pts.forEach((ll, idx) => {
+        const sp = latLngToScreen(ll[0], ll[1]);
+        if (idx === 0) octx.moveTo(sp.x, sp.y);
+        else octx.lineTo(sp.x, sp.y);
+      });
+      octx.closePath();
+      octx.fill();
     }
-    updateSelectionUI();
-    renderMapLayers();
-  } else if (currentMode === 'instant') {
-    pushUndoState();
-    segments = segments.filter(s => s.id !== seg.id);
-    selectedIds.delete(seg.id);
-    refreshAll();
-    showToast('1区間を削除しました（Ctrl+Zで戻せます）');
-  } else if (currentMode === 'split') {
-    splitSegmentAtLatLng(seg, clickLatLng);
+    ctx.drawImage(off, 0, 0);
+  }
+
+  // 4. 各海岸線セグメントの描画
+  for (const seg of segments) {
+    if (activeTab === 'preview' && minLen > 0 && calcLineMeters(seg.coords) < minLen) continue;
+    const pts = simpTol > 0 ? douglasPeucker(seg.coords, simpTol) : seg.coords;
+    if (pts.length < 2) continue;
+
+    const closed = isSegmentClosed(seg);
+    const isSel = selectedIds.has(seg.id);
+
+    ctx.beginPath();
+    pts.forEach((ll, idx) => {
+      const sp = latLngToScreen(ll[0], ll[1]);
+      if (idx === 0) ctx.moveTo(sp.x, sp.y);
+      else ctx.lineTo(sp.x, sp.y);
+    });
+
+    if (isSel) {
+      ctx.strokeStyle = '#ff2a55';
+      ctx.lineWidth = 4;
+    } else if (closed) {
+      ctx.strokeStyle = '#34d399'; // 閉ポリゴン：エメラルドグリーン
+      ctx.lineWidth = 2.6;
+    } else if (seg.type === 'その他') {
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.2;
+    } else {
+      ctx.strokeStyle = activeTab === 'preview' ? '#fb923c' : '#38bdf8'; // プレビュー中の未閉合はオレンジ警告
+      ctx.lineWidth = 2.4;
+    }
+    ctx.stroke();
+
+    // 開いているラインの端点マーカーを描画（交点接続モード・プレビュー時は常に目立つように）
+    if (!closed && (activeTool === 'connect' || activeTab === 'connect' || activeTab === 'preview')) {
+      const ends = [
+        { pt: seg.coords[0], isEnd: false },
+        { pt: seg.coords[seg.coords.length - 1], isEnd: true }
+      ];
+      for (const ep of ends) {
+        const sp = latLngToScreen(ep.pt[0], ep.pt[1]);
+        if (sp.x < -20 || sp.x > w + 20 || sp.y < -20 || sp.y > h + 20) continue;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, activeTool === 'connect' ? 5.5 : 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#facc15';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // 5. 端点A・端点B および X/Y延長交点プレビュー描画
+  if (endpointA) {
+    const spA = latLngToScreen(endpointA.lat, endpointA.lng);
+    // Aから画面端までX(水平)・Y(垂直)の薄いガイド線を引く
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0, spA.y); ctx.lineTo(w, spA.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(spA.x, 0); ctx.lineTo(spA.x, h); ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(spA.x, spA.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#facc15';
+    ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  if (endpointB) {
+    const spB = latLngToScreen(endpointB.lat, endpointB.lng);
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(244, 114, 182, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(0, spB.y); ctx.lineTo(w, spB.y); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(spB.x, 0); ctx.lineTo(spB.x, h); ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(spB.x, spB.y, 8, 0, Math.PI * 2);
+    ctx.fillStyle = '#f472b6';
+    ctx.fill();
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+
+  if (endpointA && endpointB) {
+    const cands = getXYConnectionCandidates();
+    // 2つの交点候補（交点1・交点2）を両方表示し、選択中を強調
+    cands.forEach((cand, idx) => {
+      const isSelectedCand = idx === (xyCandidateIndex % cands.length);
+      ctx.save();
+      ctx.setLineDash(isSelectedCand ? [6, 3] : [3, 5]);
+      ctx.strokeStyle = isSelectedCand ? '#fbbf24' : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = isSelectedCand ? 3.5 : 1.5;
+      ctx.beginPath();
+      cand.path.forEach((ll, i) => {
+        const sp = latLngToScreen(ll[0], ll[1]);
+        if (i === 0) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      if (cand.corner) {
+        const sc = latLngToScreen(cand.corner[0], cand.corner[1]);
+        ctx.beginPath();
+        ctx.arc(sc.x, sc.y, isSelectedCand ? 8 : 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = isSelectedCand ? '#fbbf24' : '#64748b';
+        ctx.fill();
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillStyle = isSelectedCand ? '#fef08a' : '#cbd5e1';
+        ctx.fillText(`交点${idx + 1}`, sc.x + 10, sc.y - 6);
+      }
+    });
+  }
+
+  // 6. 囲み選択ボックス描画
+  if (dragBoxRect) {
+    const x = Math.min(dragBoxRect.x1, dragBoxRect.x2);
+    const y = Math.min(dragBoxRect.y1, dragBoxRect.y2);
+    const bw = Math.abs(dragBoxRect.x2 - dragBoxRect.x1);
+    const bh = Math.abs(dragBoxRect.y2 - dragBoxRect.y1);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+    ctx.fillRect(x, y, bw, bh);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 3]);
+    ctx.strokeRect(x, y, bw, bh);
+    ctx.setLineDash([]);
   }
 }
 
-function splitSegmentAtLatLng(seg, latlng) {
-  if (seg.coords.length < 3) {
-    showToast('これ以上分割できない短い区間です', true);
+// ============================================================================
+// 8. タッチ・マウス操作（パン・ピンチズーム・端点選択・交点タップ切替）
+// ============================================================================
+let pointerState = {
+  down: false,
+  startX: 0,
+  startY: 0,
+  lastX: 0,
+  lastY: 0,
+  moved: false,
+  pinchDist: 0
+};
+
+function getCanvasPos(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: clientX - rect.left, y: clientY - rect.top };
+}
+
+function handleMapTap(sx, sy) {
+  // 交点1・交点2のマーカーを直接タップした場合も交点切替する
+  if (endpointA && endpointB) {
+    const cands = getXYConnectionCandidates();
+    for (let idx = 0; idx < 2; idx++) {
+      if (!cands[idx] || !cands[idx].corner) continue;
+      const sc = latLngToScreen(cands[idx].corner[0], cands[idx].corner[1]);
+      if (Math.hypot(sx - sc.x, sy - sc.y) <= 24) {
+        xyCandidateIndex = idx;
+        updateXYUI();
+        requestRender();
+        toast(`${cands[idx].name} に切り替えました`);
+        return;
+      }
+    }
+  }
+
+  // 交点接続モード（またはタブ2開いている時）：端点をタップ選択
+  if (activeTool === 'connect') {
+    let bestEp = null;
+    let bestPx = 28; // スマホ指タップ用28pxヒット半径
+    for (const seg of segments) {
+      if (isSegmentClosed(seg)) continue;
+      const cands = [
+        { segId: seg.id, isEnd: false, lat: seg.coords[0][0], lng: seg.coords[0][1] },
+        { segId: seg.id, isEnd: true,  lat: seg.coords[seg.coords.length - 1][0], lng: seg.coords[seg.coords.length - 1][1] }
+      ];
+      for (const ep of cands) {
+        const sp = latLngToScreen(ep.lat, ep.lng);
+        const d = Math.hypot(sx - sp.x, sy - sp.y);
+        if (d < bestPx) {
+          bestPx = d;
+          bestEp = ep;
+        }
+      }
+    }
+
+    if (!bestEp) {
+      toast('近くの黄色い端点（●）をタップしてください', true);
+      return;
+    }
+
+    if (!endpointA) {
+      endpointA = bestEp;
+      toast('端点Aを選択しました。次に繋ぐ端点Bをタップしてください');
+    } else if (!endpointB) {
+      if (endpointA.segId === bestEp.segId && endpointA.isEnd === bestEp.isEnd) {
+        endpointA = null;
+        toast('端点Aの選択を解除しました');
+      } else {
+        endpointB = bestEp;
+        xyCandidateIndex = 0;
+        toast('X/Y交点を検出しました。「交点切替」で陸側/海側を確認できます');
+      }
+    } else {
+      // 3回目のタップは新しい端点Aとして再選択
+      endpointA = bestEp;
+      endpointB = null;
+      xyCandidateIndex = 0;
+      toast('新しい端点Aを選択しました。端点Bをタップしてください');
+    }
+    updateXYUI();
+    requestRender();
     return;
   }
 
-  let bestIdx = 1;
-  let bestDist = Infinity;
-  for (let i = 1; i < seg.coords.length - 1; i++) {
-    const d = haversineMeters(latlng.lat, latlng.lng, seg.coords[i][0], seg.coords[i][1]);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
+  // 最寄りのライン検索
+  let bestSeg = null;
+  let bestSegDist = 20;
+  let bestVertexIdx = 1;
+
+  for (const seg of segments) {
+    for (let i = 1; i < seg.coords.length; i++) {
+      const p1 = latLngToScreen(seg.coords[i - 1][0], seg.coords[i - 1][1]);
+      const p2 = latLngToScreen(seg.coords[i][0], seg.coords[i][1]);
+      const dx = p2.x - p1.x, dy = p2.y - p1.y;
+      const lenSq = dx * dx + dy * dy;
+      let t = lenSq === 0 ? 0 : ((sx - p1.x) * dx + (sy - p1.y) * dy) / lenSq;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(sx - (p1.x + t * dx), sy - (p1.y + t * dy));
+      if (d < bestSegDist) {
+        bestSegDist = d;
+        bestSeg = seg;
+        bestVertexIdx = t > 0.5 ? i : i - 1;
+      }
     }
   }
 
-  pushUndoState();
-  const part1 = seg.coords.slice(0, bestIdx + 1);
-  const part2 = seg.coords.slice(bestIdx);
+  if (!bestSeg) return;
 
-  const idxInList = segments.findIndex(s => s.id === seg.id);
-  const newSeg1 = { ...seg, id: segIdCounter++, coords: part1 };
-  const newSeg2 = { ...seg, id: segIdCounter++, coords: part2 };
-
-  segments.splice(idxInList, 1, newSeg1, newSeg2);
-  selectedIds.delete(seg.id);
-  refreshAll();
-  showToast('区間を2つに分割しました');
+  if (activeTool === 'select') {
+    if (selectedIds.has(bestSeg.id)) selectedIds.delete(bestSeg.id);
+    else selectedIds.add(bestSeg.id);
+    updateButtons();
+    requestRender();
+  } else if (activeTool === 'instant') {
+    saveUndo();
+    segments = segments.filter(s => s.id !== bestSeg.id);
+    selectedIds.delete(bestSeg.id);
+    refreshAll();
+    toast('1区間を削除しました（↩で戻せます）');
+  } else if (activeTool === 'split') {
+    if (bestSeg.coords.length < 3 || bestVertexIdx <= 0 || bestVertexIdx >= bestSeg.coords.length - 1) {
+      toast('線の途中をタップして分割してください', true);
+      return;
+    }
+    saveUndo();
+    const s1 = { ...bestSeg, id: segIdSeq++, coords: bestSeg.coords.slice(0, bestVertexIdx + 1) };
+    const s2 = { ...bestSeg, id: segIdSeq++, coords: bestSeg.coords.slice(bestVertexIdx) };
+    const idx = segments.findIndex(s => s.id === bestSeg.id);
+    segments.splice(idx, 1, s1, s2);
+    selectedIds.delete(bestSeg.id);
+    refreshAll();
+    toast('区間を2つに分割しました');
+  }
 }
 
-const mapArea = document.getElementById('mapArea');
-let boxStart = null;
-let boxEl = null;
+// Touch Events
+canvas.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1) {
+    const p = getCanvasPos(e.touches[0].clientX, e.touches[0].clientY);
+    pointerState = { down: true, startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, pinchDist: 0 };
+    if (activeTool === 'box') {
+      dragBoxRect = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+    }
+  } else if (e.touches.length === 2) {
+    dragBoxRect = null;
+    const p1 = getCanvasPos(e.touches[0].clientX, e.touches[0].clientY);
+    const p2 = getCanvasPos(e.touches[1].clientX, e.touches[1].clientY);
+    pointerState.pinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    pointerState.lastX = (p1.x + p2.x) * 0.5;
+    pointerState.lastY = (p1.y + p2.y) * 0.5;
+    pointerState.moved = true;
+  }
+}, { passive: false });
 
-mapArea.addEventListener('mousedown', (e) => {
-  if (currentMode !== 'box' || e.button !== 0) return;
-  if (e.target.closest('.map-toolbar, .map-statusbar')) return;
+canvas.addEventListener('touchmove', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 1 && pointerState.down) {
+    const p = getCanvasPos(e.touches[0].clientX, e.touches[0].clientY);
+    if (Math.hypot(p.x - pointerState.startX, p.y - pointerState.startY) > 10) {
+      pointerState.moved = true;
+    }
+    if (activeTool === 'box' && dragBoxRect) {
+      dragBoxRect.x2 = p.x;
+      dragBoxRect.y2 = p.y;
+      requestRender();
+    } else if (pointerState.moved) {
+      panByPixels(p.x - pointerState.lastX, p.y - pointerState.lastY);
+    }
+    pointerState.lastX = p.x;
+    pointerState.lastY = p.y;
+  } else if (e.touches.length === 2) {
+    const p1 = getCanvasPos(e.touches[0].clientX, e.touches[0].clientY);
+    const p2 = getCanvasPos(e.touches[1].clientX, e.touches[1].clientY);
+    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const midX = (p1.x + p2.x) * 0.5;
+    const midY = (p1.y + p2.y) * 0.5;
 
-  const rect = mapArea.getBoundingClientRect();
-  boxStart = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-  boxEl = document.createElement('div');
-  boxEl.className = 'selection-box';
-  boxEl.style.left = `${boxStart.x}px`;
-  boxEl.style.top = `${boxStart.y}px`;
-  mapArea.appendChild(boxEl);
+    if (pointerState.pinchDist > 0 && dist > 0) {
+      const dz = Math.log2(dist / pointerState.pinchDist);
+      zoomAroundScreenPoint(midX, midY, dz);
+    }
+    panByPixels(midX - pointerState.lastX, midY - pointerState.lastY);
+    pointerState.pinchDist = dist;
+    pointerState.lastX = midX;
+    pointerState.lastY = midY;
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', (e) => {
+  e.preventDefault();
+  if (e.touches.length === 0) {
+    if (activeTool === 'box' && dragBoxRect) {
+      finishBoxSelect(dragBoxRect);
+      dragBoxRect = null;
+      requestRender();
+    } else if (!pointerState.moved && pointerState.down) {
+      handleMapTap(pointerState.startX, pointerState.startY);
+    }
+    pointerState.down = false;
+    pointerState.pinchDist = 0;
+  }
+}, { passive: false });
+
+// Mouse Events (PC対応)
+canvas.addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return;
+  const p = getCanvasPos(e.clientX, e.clientY);
+  pointerState = { down: true, startX: p.x, startY: p.y, lastX: p.x, lastY: p.y, moved: false, pinchDist: 0 };
+  if (activeTool === 'box') {
+    dragBoxRect = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+  }
 });
 
 window.addEventListener('mousemove', (e) => {
-  if (!boxStart || !boxEl) return;
-  const rect = mapArea.getBoundingClientRect();
-  const curX = e.clientX - rect.left;
-  const curY = e.clientY - rect.top;
-
-  const left = Math.min(boxStart.x, curX);
-  const top = Math.min(boxStart.y, curY);
-  const width = Math.abs(curX - boxStart.x);
-  const height = Math.abs(curY - boxStart.y);
-
-  boxEl.style.left = `${left}px`;
-  boxEl.style.top = `${top}px`;
-  boxEl.style.width = `${width}px`;
-  boxEl.style.height = `${height}px`;
+  const p = getCanvasPos(e.clientX, e.clientY);
+  if (p.x >= 0 && p.y >= 0 && p.x <= canvas.clientWidth && p.y <= canvas.clientHeight) {
+    const ll = screenToLatLng(p.x, p.y);
+    document.getElementById('statusCoord').textContent = `${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)}`;
+  }
+  if (!pointerState.down) return;
+  if (Math.hypot(p.x - pointerState.startX, p.y - pointerState.startY) > 6) {
+    pointerState.moved = true;
+  }
+  if (activeTool === 'box' && dragBoxRect) {
+    dragBoxRect.x2 = p.x;
+    dragBoxRect.y2 = p.y;
+    requestRender();
+  } else if (pointerState.moved) {
+    panByPixels(p.x - pointerState.lastX, p.y - pointerState.lastY);
+  }
+  pointerState.lastX = p.x;
+  pointerState.lastY = p.y;
 });
 
-window.addEventListener('mouseup', (e) => {
-  if (!boxStart || !boxEl) return;
-  const rect = mapArea.getBoundingClientRect();
-  const curX = e.clientX - rect.left;
-  const curY = e.clientY - rect.top;
+window.addEventListener('mouseup', () => {
+  if (!pointerState.down) return;
+  if (activeTool === 'box' && dragBoxRect) {
+    finishBoxSelect(dragBoxRect);
+    dragBoxRect = null;
+    requestRender();
+  } else if (!pointerState.moved) {
+    handleMapTap(pointerState.startX, pointerState.startY);
+  }
+  pointerState.down = false;
+});
 
-  const minX = Math.min(boxStart.x, curX);
-  const maxX = Math.max(boxStart.x, curX);
-  const minY = Math.min(boxStart.y, curY);
-  const maxY = Math.max(boxStart.y, curY);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const p = getCanvasPos(e.clientX, e.clientY);
+  const dz = e.deltaY < 0 ? 0.5 : -0.5;
+  zoomAroundScreenPoint(p.x, p.y, dz);
+}, { passive: false });
 
-  boxEl.remove();
-  boxEl = null;
-  boxStart = null;
+function panByPixels(dx, dy) {
+  const cWorld = latLngToWorldPx(mapState.centerLat, mapState.centerLng, mapState.zoom);
+  const next = worldPxToLatLng(cWorld.x - dx, cWorld.y - dy, mapState.zoom);
+  mapState.centerLat = Math.max(-85, Math.min(85, next.lat));
+  mapState.centerLng = next.lng;
+  document.getElementById('statusCoord').textContent = `${mapState.centerLat.toFixed(4)}, ${mapState.centerLng.toFixed(4)}`;
+  requestRender();
+}
 
-  if (maxX - minX < 6 || maxY - minY < 6) return;
+function zoomAroundScreenPoint(sx, sy, dz) {
+  const newZoom = Math.max(3, Math.min(18, mapState.zoom + dz));
+  if (newZoom === mapState.zoom) return;
+  const beforeLL = screenToLatLng(sx, sy);
+  mapState.zoom = newZoom;
+  const afterSp = latLngToScreen(beforeLL.lat, beforeLL.lng);
+  panByPixels(sx - afterSp.x, sy - afterSp.y);
+}
 
-  const sw = map.containerPointToLatLng([minX, maxY]);
-  const ne = map.containerPointToLatLng([maxX, minY]);
-  const bounds = L.latLngBounds(sw, ne);
+function finishBoxSelect(box) {
+  const minX = Math.min(box.x1, box.x2);
+  const maxX = Math.max(box.x1, box.x2);
+  const minY = Math.min(box.y1, box.y2);
+  const maxY = Math.max(box.y1, box.y2);
+  if (maxX - minX < 8 || maxY - minY < 8) return;
 
-  let hitCount = 0;
+  let hit = 0;
   for (const seg of segments) {
-    const inBox = seg.coords.some(pt => bounds.contains(L.latLng(pt[0], pt[1])));
-    if (inBox) {
+    const inside = seg.coords.some(ll => {
+      const sp = latLngToScreen(ll[0], ll[1]);
+      return sp.x >= minX && sp.x <= maxX && sp.y >= minY && sp.y <= maxY;
+    });
+    if (inside) {
       selectedIds.add(seg.id);
-      hitCount++;
+      hit++;
     }
   }
+  updateButtons();
+  if (hit > 0) toast(`${hit}区間を囲み選択しました`);
+}
 
-  updateSelectionUI();
-  renderMapLayers();
-  if (hitCount > 0) {
-    showToast(`${hitCount} 区間を範囲選択しました`);
+function fitBoundsRect(b) {
+  const w = Math.max(200, canvas.clientWidth - 40);
+  const h = Math.max(200, canvas.clientHeight - 40);
+  mapState.centerLat = (b.minLat + b.maxLat) * 0.5;
+  mapState.centerLng = (b.minLng + b.maxLng) * 0.5;
+  for (let z = 16; z >= 3; z -= 0.5) {
+    const p1 = latLngToWorldPx(b.maxLat, b.minLng, z);
+    const p2 = latLngToWorldPx(b.minLat, b.maxLng, z);
+    if (Math.abs(p2.x - p1.x) <= w && Math.abs(p2.y - p1.y) <= h) {
+      mapState.zoom = z;
+      break;
+    }
   }
+  requestRender();
+}
+
+function fitAllSegments() {
+  if (!segments.length) return;
+  let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+  for (const s of segments) {
+    for (const p of s.coords) {
+      if (p[0] < minLat) minLat = p[0];
+      if (p[0] > maxLat) maxLat = p[0];
+      if (p[1] < minLng) minLng = p[1];
+      if (p[1] > maxLng) maxLng = p[1];
+    }
+  }
+  fitBoundsRect({ minLat, maxLat, minLng, maxLng });
+}
+
+// ============================================================================
+// 9. UIイベント・統計更新・JSON出力
+// ============================================================================
+function setTool(tool) {
+  activeTool = tool;
+  document.getElementById('toolSelect').className  = 'm-btn' + (tool === 'select' ? ' active' : '');
+  document.getElementById('toolBox').className     = 'm-btn' + (tool === 'box' ? ' active' : '');
+  document.getElementById('toolConnect').className = 'm-btn' + (tool === 'connect' ? ' active' : '');
+  document.getElementById('toolSplit').className   = 'm-btn' + (tool === 'split' ? ' active' : '');
+  document.getElementById('toolInstant').className = 'm-btn' + (tool === 'instant' ? ' active' : '');
+  requestRender();
+}
+
+function setTab(tab) {
+  activeTab = tab;
+  document.getElementById('tabLoad').className    = 'd-tab' + (tab === 'load' ? ' active' : '');
+  document.getElementById('tabConnect').className = 'd-tab' + (tab === 'connect' ? ' active' : '');
+  document.getElementById('tabPreview').className = 'd-tab' + (tab === 'preview' ? ' active-prev' : '');
+
+  document.getElementById('paneLoad').classList.toggle('hidden', tab !== 'load');
+  document.getElementById('paneConnect').classList.toggle('hidden', tab !== 'connect');
+  document.getElementById('panePreview').classList.toggle('hidden', tab !== 'preview');
+
+  if (tab === 'connect' && activeTool !== 'connect') {
+    setTool('connect');
+  }
+  updateButtons();
+  requestRender();
+}
+
+function getExportRecords() {
+  const fmt = document.getElementById('selExportFormat').value;
+  const groupName = (document.getElementById('inpGroupName').value || 'coastline_0m').trim();
+  const simpTol = parseFloat(document.getElementById('rngSimplify').value) || 0;
+  const minLen = parseFloat(document.getElementById('rngMinLen').value) || 0;
+
+  const out = [];
+  for (const seg of segments) {
+    if (minLen > 0 && calcLineMeters(seg.coords) < minLen) continue;
+    let pts = simpTol > 0 ? douglasPeucker(seg.coords, simpTol) : seg.coords.slice();
+    if (pts.length < 2) continue;
+
+    const closed = isSegmentClosed(seg);
+    if (fmt === 'mask_polygon') {
+      if (!closed || pts.length < 4) continue;
+      pts[pts.length - 1] = [pts[0][0], pts[0][1]];
+      out.push({ group: groupName, p: encodePolyline(pts), ptsCount: pts.length });
+    } else if (fmt === 'mask_polygon_autoclose') {
+      if (!closed) {
+        pts.push([pts[0][0], pts[0][1]]);
+      } else {
+        pts[pts.length - 1] = [pts[0][0], pts[0][1]];
+      }
+      if (pts.length < 4) continue;
+      out.push({ group: groupName, p: encodePolyline(pts), ptsCount: pts.length });
+    } else {
+      out.push({ group: groupName, p: encodePolyline(pts), ptsCount: pts.length });
+    }
+  }
+  return out;
+}
+
+function updateButtons() {
+  const has = segments.length > 0;
+  const closedCnt = segments.filter(isSegmentClosed).length;
+  const openCnt = segments.length - closedCnt;
+
+  document.getElementById('stSegCount').textContent = segments.length;
+  document.getElementById('stClosedCount').textContent = closedCnt;
+  document.getElementById('stOpenCount').textContent = openCnt;
+  document.getElementById('stSelCount').textContent = selectedIds.size;
+
+  document.getElementById('btnUndo').disabled = undoStack.length === 0;
+  document.getElementById('btnRedo').disabled = redoStack.length === 0;
+
+  const hasSel = selectedIds.size > 0;
+  document.getElementById('btnDelSel').disabled = !hasSel;
+  document.getElementById('btnDelSel2').disabled = !hasSel;
+  document.getElementById('btnClearSel').disabled = !hasSel;
+  document.getElementById('btnCloseSelected').disabled = !hasSel;
+
+  document.getElementById('btnDelOffscreen').disabled = !has;
+  document.getElementById('btnAutoMergeNear').disabled = segments.length < 2;
+  document.getElementById('btnClearAll').disabled = !has;
+
+  const recs = getExportRecords();
+  const totalPts = recs.reduce((a, r) => a + r.ptsCount, 0);
+  const estBytes = recs.reduce((a, r) => a + r.p.length + 28, 2);
+  document.getElementById('stOutSegs').textContent = recs.length;
+  document.getElementById('stOutPts').textContent = totalPts.toLocaleString();
+  document.getElementById('stOutSize').textContent = estBytes > 1024 ? `${(estBytes / 1024).toFixed(1)} KB` : `${estBytes} B`;
+  document.getElementById('btnDownload').disabled = recs.length === 0;
+}
+
+function refreshAll(fit = false) {
+  renderClusters();
+  updateXYUI();
+  updateButtons();
+  if (fit) fitAllSegments();
+  else requestRender();
+}
+
+// バインド
+document.getElementById('toolSelect').addEventListener('click', () => setTool('select'));
+document.getElementById('toolBox').addEventListener('click', () => setTool('box'));
+document.getElementById('toolConnect').addEventListener('click', () => setTool('connect'));
+document.getElementById('toolSplit').addEventListener('click', () => setTool('split'));
+document.getElementById('toolInstant').addEventListener('click', () => setTool('instant'));
+
+document.getElementById('tabLoad').addEventListener('click', () => setTab('load'));
+document.getElementById('tabConnect').addEventListener('click', () => setTab('connect'));
+document.getElementById('tabPreview').addEventListener('click', () => setTab('preview'));
+
+document.getElementById('btnToggleDeck').addEventListener('click', (e) => {
+  const deck = document.getElementById('deck');
+  const collapsed = deck.classList.toggle('collapsed');
+  e.target.textContent = collapsed ? '▲' : '▼';
+  setTimeout(requestRender, 30);
 });
 
-// ============================================================================
-// UI更新・ボタンイベントバインド
-// ============================================================================
-function updateSelectionUI() {
-  document.getElementById('statSelected').textContent = selectedIds.size;
-  document.getElementById('btnDeleteSelected').disabled = selectedIds.size === 0;
-  document.getElementById('btnClearSelection').disabled = selectedIds.size === 0;
-}
+document.getElementById('btnUndo').addEventListener('click', doUndo);
+document.getElementById('btnRedo').addEventListener('click', doRedo);
 
-function updateStatsUI() {
-  const hasData = segments.length > 0;
-  document.getElementById('statSegments').textContent = segments.length;
-  document.getElementById('fileCountBadge').textContent = `${loadedFileNames.length} ファイル`;
-
-  const fileListEl = document.getElementById('fileList');
-  const displayNames = loadedFileNames.slice(-50);
-  fileListEl.innerHTML = displayNames.map(name =>
-    `<div class="file-chip"><span>${name}</span><span>✓</span></div>`
-  ).join('');
-
-  const origPts = segments.reduce((acc, s) => acc + s.coords.length, 0);
-  const exported = getProcessedSegmentsForExport();
-  const newPts = exported.reduce((acc, s) => acc + s.coords.length, 0);
-
-  document.getElementById('statVertices').textContent = `${exported.length}区間 / ${newPts.toLocaleString()}点`;
-  const pct = origPts > 0 ? Math.round((1 - newPts / origPts) * 100) : 0;
-  document.getElementById('reductionBadge').textContent = `${Math.max(0, pct)}% 削減`;
-
-  let estBytes = 0;
-  for (const s of exported) {
-    estBytes += encodePolyline1e5(s.coords).length + 28;
-  }
-  document.getElementById('statEstSize').textContent =
-    estBytes > 1024 ? `${(estBytes / 1024).toFixed(1)} KB` : `${estBytes} B`;
-
-  [
-    'btnFitBounds', 'btnClearAll', 'btnAutoMerge',
-    'btnSelectOtherType', 'btnSelect25000', 'btnDeleteOffscreen',
-    'btnGoPreview', 'btnDownload'
-  ].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.disabled = !hasData;
-  });
-
-  updateSelectionUI();
-  updateUndoRedoButtons();
-}
-
-function refreshAll(fitToData = false) {
-  if (activeMainTab === 'preview') {
-    buildAndRenderClusters();
-  }
-  renderMapLayers();
-  updateStatsUI();
-  if (fitToData && segments.length > 0) {
-    fitMapToSegments();
-  }
-}
-
-function fitMapToSegments() {
-  if (segments.length === 0) return;
-  const bounds = L.latLngBounds([]);
-  for (const s of segments) {
-    for (const pt of s.coords) bounds.extend(pt);
-  }
-  if (bounds.isValid()) map.fitBounds(bounds, { padding: [30, 30] });
-}
-
-function setEditMode(mode) {
-  currentMode = mode;
-  document.getElementById('modeClickSelect').className = 'tool-btn' + (mode === 'click' ? ' active' : '');
-  document.getElementById('modeBoxSelect').className   = 'tool-btn' + (mode === 'box' ? ' active' : '');
-  document.getElementById('modeSplit').className       = 'tool-btn' + (mode === 'split' ? ' active-warn' : '');
-  document.getElementById('modeInstantDel').className  = 'tool-btn' + (mode === 'instant' ? ' active-danger' : '');
-
-  if (mode === 'box') {
-    map.dragging.disable();
-    map.getContainer().style.cursor = 'crosshair';
+document.getElementById('btnTileToggle').addEventListener('click', (e) => {
+  if (tileMode === 'photo') {
+    tileMode = 'pale';
+    e.target.textContent = '🗺️淡色';
+  } else if (tileMode === 'pale') {
+    tileMode = 'grid';
+    e.target.textContent = '🌐線のみ';
   } else {
-    map.dragging.enable();
-    map.getContainer().style.cursor = mode === 'split' ? 'cell' : '';
+    tileMode = 'photo';
+    e.target.textContent = '🛰️写真';
   }
-}
+  requestRender();
+});
 
-document.getElementById('modeClickSelect').addEventListener('click', () => setEditMode('click'));
-document.getElementById('modeBoxSelect').addEventListener('click', () => setEditMode('box'));
-document.getElementById('modeSplit').addEventListener('click', () => setEditMode('split'));
-document.getElementById('modeInstantDel').addEventListener('click', () => setEditMode('instant'));
+document.getElementById('btnFit').addEventListener('click', fitAllSegments);
+document.getElementById('btnZoomIn').addEventListener('click', () => {
+  zoomAroundScreenPoint(canvas.clientWidth * 0.5, canvas.clientHeight * 0.5, 1);
+});
+document.getElementById('btnZoomOut').addEventListener('click', () => {
+  zoomAroundScreenPoint(canvas.clientWidth * 0.5, canvas.clientHeight * 0.5, -1);
+});
 
-function deleteSelectedSegments() {
-  if (selectedIds.size === 0) return;
-  pushUndoState();
-  const delCount = selectedIds.size;
+document.getElementById('btnPickFiles').addEventListener('click', () => document.getElementById('fileInput').click());
+document.getElementById('btnPickFolder').addEventListener('click', () => document.getElementById('folderInput').click());
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  handleFileInput(e.target.files);
+  e.target.value = '';
+});
+document.getElementById('folderInput').addEventListener('change', (e) => {
+  handleFileInput(e.target.files);
+  e.target.value = '';
+});
+
+function deleteSelected() {
+  if (!selectedIds.size) return;
+  saveUndo();
+  const n = selectedIds.size;
   segments = segments.filter(s => !selectedIds.has(s.id));
   selectedIds.clear();
+  resetEndpoints(false);
   refreshAll();
-  showToast(`${delCount} 区間を削除しました`);
+  toast(`${n}区間を削除しました`);
 }
-
-document.getElementById('btnDeleteSelected').addEventListener('click', deleteSelectedSegments);
-document.getElementById('btnClearSelection').addEventListener('click', () => {
+document.getElementById('btnDelSel').addEventListener('click', deleteSelected);
+document.getElementById('btnDelSel2').addEventListener('click', deleteSelected);
+document.getElementById('btnClearSel').addEventListener('click', () => {
   selectedIds.clear();
-  updateSelectionUI();
-  renderMapLayers();
+  updateButtons();
+  requestRender();
 });
 
-document.getElementById('btnUndo').addEventListener('click', undo);
-document.getElementById('btnRedo').addEventListener('click', redo);
-
-window.addEventListener('keydown', (e) => {
-  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-  if (e.key === 'Delete' || e.key === 'Backspace') {
-    deleteSelectedSegments();
-  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
-    e.preventDefault();
-    if (e.shiftKey) redo();
-    else undo();
-  }
-});
-
-document.getElementById('mergeTolRange').addEventListener('input', (e) => {
-  document.getElementById('mergeTolLabel').textContent = `${e.target.value} m`;
-});
-document.getElementById('btnAutoMerge').addEventListener('click', () => {
-  const tol = parseFloat(document.getElementById('mergeTolRange').value) || 0;
-  autoMergeSegments(tol);
-});
-
-document.getElementById('btnSelectOtherType').addEventListener('click', () => {
-  let cnt = 0;
-  for (const s of segments) {
-    if (s.type === 'その他') { selectedIds.add(s.id); cnt++; }
-  }
-  updateSelectionUI();
-  renderMapLayers();
-  showToast(`「その他」種別の ${cnt} 区間を選択しました`);
-});
-
-document.getElementById('btnSelect25000').addEventListener('click', () => {
-  let cnt = 0;
-  for (const s of segments) {
-    if (s.level === '25000') { selectedIds.add(s.id); cnt++; }
-  }
-  updateSelectionUI();
-  renderMapLayers();
-  showToast(`縮尺25000の ${cnt} 区間を選択しました`);
-});
-
-// 現在の画面外にある区間をすべて削除（離島・遠方一括カット）
-document.getElementById('btnDeleteOffscreen').addEventListener('click', () => {
-  if (segments.length === 0) return;
-  const viewBounds = map.getBounds();
-  const toDelete = segments.filter(s => !s.coords.some(pt => viewBounds.contains(L.latLng(pt[0], pt[1]))));
-  if (toDelete.length === 0) {
-    showToast('現在の画面外にある区間はありませんでした');
+document.getElementById('btnDelOffscreen').addEventListener('click', () => {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const offSegs = segments.filter(seg => !seg.coords.some(ll => {
+    const sp = latLngToScreen(ll[0], ll[1]);
+    return sp.x >= 0 && sp.x <= w && sp.y >= 0 && sp.y <= h;
+  }));
+  if (!offSegs.length) {
+    toast('画面外の区間はありません');
     return;
   }
-  pushUndoState();
-  const delIds = new Set(toDelete.map(s => s.id));
-  segments = segments.filter(s => !delIds.has(s.id));
-  delIds.forEach(id => selectedIds.delete(id));
+  saveUndo();
+  const delSet = new Set(offSegs.map(s => s.id));
+  segments = segments.filter(s => !delSet.has(s.id));
+  delSet.forEach(id => selectedIds.delete(id));
+  resetEndpoints(false);
   refreshAll();
-  showToast(`画面外の ${toDelete.length} 区間を一括削除しました（Ctrl+Zで戻せます）`);
+  toast(`画面外の${offSegs.length}区間を一括削除しました`);
 });
 
-document.getElementById('simplifyRange').addEventListener('input', (e) => {
-  document.getElementById('simplifyLabel').textContent = `${e.target.value} m`;
-  refreshAll();
-});
-document.getElementById('minLenRange').addEventListener('input', (e) => {
-  document.getElementById('minLenLabel').textContent = `${e.target.value} m`;
-  refreshAll();
-});
-document.getElementById('chkShowVertices').addEventListener('change', () => {
-  renderMapLayers();
-});
-
-document.getElementById('btnFitBounds').addEventListener('click', fitMapToSegments);
+document.getElementById('btnAutoMergeNear').addEventListener('click', () => autoMergeNearEndpoints(1.5, false));
 document.getElementById('btnClearAll').addEventListener('click', () => {
-  pushUndoState();
+  saveUndo();
   segments = [];
   selectedIds.clear();
-  loadedFileNames = [];
+  resetEndpoints(false);
   refreshAll();
-  showToast('すべてクリアしました');
+  toast('全データを消去しました');
 });
 
-function switchBaseTile(key) {
-  Object.values(tileLayers).forEach(tl => { if (map.hasLayer(tl)) map.removeLayer(tl); });
-  tileLayers[key].addTo(map);
-  document.getElementById('tilePhoto').className = 'tool-btn' + (key === 'photo' ? ' active' : '');
-  document.getElementById('tilePale').className  = 'tool-btn' + (key === 'pale' ? ' active' : '');
-  document.getElementById('tileDark').className  = 'tool-btn' + (key === 'dark' ? ' active' : '');
-}
-document.getElementById('tilePhoto').addEventListener('click', () => switchBaseTile('photo'));
-document.getElementById('tilePale').addEventListener('click', () => switchBaseTile('pale'));
-document.getElementById('tileDark').addEventListener('click', () => switchBaseTile('dark'));
+document.getElementById('btnResetEndpoints').addEventListener('click', () => resetEndpoints(true));
+document.getElementById('btnSwitchXY').addEventListener('click', () => {
+  const cands = getXYConnectionCandidates();
+  if (!cands.length) return;
+  xyCandidateIndex = (xyCandidateIndex + 1) % cands.length;
+  updateXYUI();
+  requestRender();
+});
+document.getElementById('btnApplyConnect').addEventListener('click', applyXYConnection);
 
-// ============================================================================
-// 軽量JSONダウンロード出力
-// ============================================================================
+document.getElementById('btnCloseSelected').addEventListener('click', () => {
+  if (!selectedIds.size) return;
+  saveUndo();
+  let cnt = 0;
+  for (const seg of segments) {
+    if (selectedIds.has(seg.id) && !isSegmentClosed(seg) && seg.coords.length >= 3) {
+      seg.coords.push([seg.coords[0][0], seg.coords[0][1]]);
+      cnt++;
+    }
+  }
+  refreshAll();
+  toast(`${cnt}区間を閉ループ化しました`);
+});
+
+document.getElementById('btnToggleSeaPreview').addEventListener('click', (e) => {
+  showSeaMaskPreview = !showSeaMaskPreview;
+  e.target.textContent = showSeaMaskPreview ? '海面透過: ON' : '海面透過: OFF';
+  e.target.className = 'btn btn-sm ' + (showSeaMaskPreview ? 'btn-green' : 'btn-ghost');
+  requestRender();
+});
+
+document.getElementById('rngSimplify').addEventListener('input', (e) => {
+  document.getElementById('lblSimplify').textContent = `${e.target.value} m`;
+  updateButtons();
+  requestRender();
+});
+document.getElementById('rngMinLen').addEventListener('input', (e) => {
+  document.getElementById('lblMinLen').textContent = `${e.target.value} m`;
+  updateButtons();
+  requestRender();
+});
+document.getElementById('selExportFormat').addEventListener('change', updateButtons);
+
 document.getElementById('btnDownload').addEventListener('click', () => {
-  const exported = getProcessedSegmentsForExport();
-  if (exported.length === 0) {
-    showToast('出力対象のデータがありません', true);
+  const recs = getExportRecords();
+  if (!recs.length) {
+    toast('出力対象がありません（開いた線は交点接続で閉じてください）', true);
     return;
   }
-
-  const fmt = document.getElementById('exportFormat').value;
-  const groupName = (document.getElementById('exportGroup').value || 'coastline_0m').trim();
-  let outputObj = null;
-  let filename = `${groupName}.json`;
-
-  if (fmt === 'encoded_polyline') {
-    outputObj = exported.map(s => ({
-      group: groupName,
-      p: encodePolyline1e5(s.coords)
-    }));
-  } else if (fmt === 'encoded_polyline_meta') {
-    outputObj = exported.map(s => ({
-      group: groupName,
-      type: s.type,
-      points: s.coords.length,
-      p: encodePolyline1e5(s.coords)
-    }));
-  } else if (fmt === 'geojson') {
-    filename = `${groupName}.geojson`;
-    outputObj = {
-      type: 'FeatureCollection',
-      features: exported.map((s, idx) => ({
-        type: 'Feature',
-        properties: {
-          id: idx + 1,
-          group: groupName,
-          type: s.type
-        },
-        geometry: {
-          type: 'LineString',
-          coordinates: s.coords.map(c => [
-            Math.round(c[1] * 1e5) / 1e5,
-            Math.round(c[0] * 1e5) / 1e5
-          ])
-        }
-      }))
-    };
-  }
-
-  const jsonStr = JSON.stringify(outputObj);
+  const groupName = (document.getElementById('inpGroupName').value || 'coastline_0m').trim();
+  const payload = recs.map(r => ({ group: r.group, p: r.p }));
+  const jsonStr = JSON.stringify(payload);
   const blob = new Blob([jsonStr], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = `${groupName}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-
-  const kb = (blob.size / 1024).toFixed(1);
-  showToast(`${filename} (${kb} KB) をダウンロードしました`);
+  toast(`${groupName}.json (${(blob.size / 1024).toFixed(1)} KB) を出力しました`);
 });
+
+window.addEventListener('resize', requestRender);
+refreshAll();
 </script>
 </body>
 </html>
