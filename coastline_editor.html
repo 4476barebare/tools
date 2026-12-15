@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>海岸線GML結合・区間編集・軽量化ツール</title>
+<title>海岸線GML結合・プレビュー・軽量化エディタ v3</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
@@ -18,8 +18,8 @@
     overflow: hidden;
   }
   .sidebar {
-    width: 375px;
-    min-width: 330px;
+    width: 390px;
+    min-width: 340px;
     background: #1e293b;
     border-right: 1px solid #334155;
     display: flex;
@@ -28,7 +28,7 @@
     z-index: 1000;
   }
   .sidebar-header {
-    padding: 13px 16px;
+    padding: 12px 15px;
     background: #0f172a;
     border-bottom: 1px solid #334155;
   }
@@ -43,16 +43,53 @@
   .sidebar-header p {
     font-size: 11px;
     color: #94a3b8;
-    margin-top: 3px;
+    margin-top: 2px;
   }
+
+  /* モード切替メインタブ（編集 / 出力プレビュー） */
+  .main-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: #0f172a;
+    padding: 6px 12px;
+    gap: 6px;
+    border-bottom: 1px solid #334155;
+  }
+  .main-tab {
+    padding: 7px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #94a3b8;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-align: center;
+  }
+  .main-tab:hover { color: #f8fafc; }
+  .main-tab.active-edit {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #fff;
+  }
+  .main-tab.active-preview {
+    background: #059669;
+    border-color: #34d399;
+    color: #fff;
+  }
+
   .sidebar-body {
     flex: 1;
     overflow-y: auto;
     padding: 11px 13px;
     display: flex;
     flex-direction: column;
-    gap: 11px;
+    gap: 10px;
   }
+  .tab-pane { display: flex; flex-direction: column; gap: 10px; }
+  .tab-pane.hidden { display: none; }
+
   .card {
     background: #0f172a;
     border: 1px solid #334155;
@@ -76,10 +113,11 @@
     color: #93c5fd;
     font-weight: 600;
   }
+  .badge.green { background: #064e3b; color: #6ee7b7; }
   .drop-zone {
     border: 2px dashed #38bdf8;
     border-radius: 8px;
-    padding: 13px 10px;
+    padding: 12px 10px;
     text-align: center;
     cursor: pointer;
     transition: all 0.2s;
@@ -97,7 +135,7 @@
   .drop-zone-sub {
     font-size: 10.5px;
     color: #7dd3fc;
-    margin-top: 4px;
+    margin-top: 3px;
     line-height: 1.4;
   }
   .progress-wrap {
@@ -150,6 +188,7 @@
   .btn-warn    { background: #d97706; border-color: #b45309; }
   .btn-outline { background: transparent; border-color: #475569; color: #cbd5e1; }
   .btn-sm { padding: 5px 8px; font-size: 11px; }
+  .btn-xs { padding: 3px 6px; font-size: 10px; border-radius: 4px; }
   .btn-block { width: 100%; }
   .btn-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 
@@ -207,9 +246,52 @@
     font-size: 11px;
     color: #cbd5e1;
     cursor: pointer;
-    margin-top: 7px;
+    margin-top: 6px;
   }
   .checkbox-row input { accent-color: #38bdf8; cursor: pointer; }
+
+  /* 地域・離島クラスタ一覧（プレビュー用） */
+  .cluster-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+  }
+  .cluster-item {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .cluster-item.is-remote {
+    border-color: #b45309;
+    background: rgba(180, 83, 9, 0.14);
+  }
+  .cluster-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .cluster-name {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f8fafc;
+  }
+  .cluster-meta {
+    font-size: 10px;
+    color: #94a3b8;
+    margin-top: 2px;
+  }
+  .cluster-actions {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
 
   .map-area {
     flex: 1;
@@ -265,6 +347,24 @@
   .tool-btn.active-danger { background: #dc2626; color: #fff; }
   .tool-btn.active-warn { background: #d97706; color: #fff; }
 
+  /* プレビュー状態バナー */
+  .preview-banner {
+    display: none;
+    position: absolute;
+    top: 58px;
+    left: 54px;
+    z-index: 890;
+    background: rgba(5, 150, 105, 0.92);
+    border: 1px solid #34d399;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    pointer-events: none;
+  }
+
   .map-statusbar {
     position: absolute;
     bottom: 14px;
@@ -294,7 +394,7 @@
   }
 
   .file-list {
-    max-height: 76px;
+    max-height: 70px;
     overflow-y: auto;
     margin-top: 6px;
     display: flex;
@@ -334,125 +434,160 @@
 
 <aside class="sidebar">
   <div class="sidebar-header">
-    <h1>🌊 海岸線GML結合・軽量化エディタ</h1>
-    <p>ZIP解凍不要・入れ子ZIP＆フォルダ一括結合・軽量JSON出力</p>
+    <h1>🌊 海岸線GML結合・プレビューエディタ</h1>
+    <p>ZIP解凍不要・地域/離島一括削除・出力プレビュー確認</p>
+  </div>
+
+  <!-- 編集 / 出力プレビュー 切替タブ -->
+  <div class="main-tabs">
+    <button class="main-tab active-edit" id="tabBtnEdit">✏️ 1. 読込・結合・編集</button>
+    <button class="main-tab" id="tabBtnPreview">👁️ 2. 出力プレビュー・出力</button>
   </div>
 
   <div class="sidebar-body">
-    <!-- 1. ファイル読込 -->
-    <div class="card">
-      <div class="card-title">
-        <span>1. ZIP / フォルダ / XML 一括読込</span>
-        <span class="badge" id="fileCountBadge">0 ファイル</span>
-      </div>
-      <div class="drop-zone" id="dropZone">
-        <div class="drop-zone-main">📦 ZIP・フォルダ・XMLをここにドロップ</div>
-        <div class="drop-zone-sub">
-          国土地理院のZIPは<strong>解凍不要</strong>でそのままOK！<br>
-          二重ZIP・複数ZIP・別々になった親フォルダ丸ごと対応
+    <!-- ============================================================ -->
+    <!-- タブ1: 読込・結合・編集パネル -->
+    <!-- ============================================================ -->
+    <div class="tab-pane" id="paneEdit">
+      <div class="card">
+        <div class="card-title">
+          <span>ZIP / フォルダ / JSON 一括読込</span>
+          <span class="badge" id="fileCountBadge">0 ファイル</span>
         </div>
-        <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
-        <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
-      </div>
+        <div class="drop-zone" id="dropZone">
+          <div class="drop-zone-main">📦 ZIP・フォルダ・XML・JSONをドロップ</div>
+          <div class="drop-zone-sub">
+            作成済みの <strong>coastline_0m.json</strong> の再編集もそのままOK！<br>
+            二重ZIP・複数ZIP・フォルダ丸ごと対応
+          </div>
+          <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
+          <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
+        </div>
 
-      <div class="btn-grid-2" style="margin-top:7px;">
-        <button class="btn btn-primary btn-sm" id="btnPickFiles">📄 ZIP/XMLを選択</button>
-        <button class="btn btn-primary btn-sm" id="btnPickFolder">📂 フォルダごと選択</button>
-      </div>
+        <div class="btn-grid-2" style="margin-top:7px;">
+          <button class="btn btn-primary btn-sm" id="btnPickFiles">📄 ZIP/XML/JSON選択</button>
+          <button class="btn btn-primary btn-sm" id="btnPickFolder">📂 フォルダごと選択</button>
+        </div>
 
-      <div class="progress-wrap" id="progressWrap">
-        <div class="progress-text" id="progressText">読み込み中...</div>
-        <div class="progress-bar-bg">
-          <div class="progress-bar-fill" id="progressBar"></div>
+        <div class="progress-wrap" id="progressWrap">
+          <div class="progress-text" id="progressText">読み込み中...</div>
+          <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progressBar"></div>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkAutoMergeOnLoad" checked>
+          <span>読込時に繋がる区間を自動結合する</span>
+        </label>
+        <div class="file-list" id="fileList"></div>
+        <div class="btn-grid-2" style="margin-top:8px;">
+          <button class="btn btn-outline btn-sm" id="btnFitBounds" disabled>🗺️ 全体へズーム</button>
+          <button class="btn btn-outline btn-sm" id="btnClearAll" disabled>🗑️ 全クリア</button>
         </div>
       </div>
 
-      <label class="checkbox-row">
-        <input type="checkbox" id="chkAutoMergeOnLoad" checked>
-        <span>読込時に繋がる区間を自動結合する</span>
-      </label>
-      <div class="file-list" id="fileList"></div>
-      <div class="btn-grid-2" style="margin-top:8px;">
-        <button class="btn btn-outline btn-sm" id="btnFitBounds" disabled>🗺️ 全体へズーム</button>
-        <button class="btn btn-outline btn-sm" id="btnClearAll" disabled>🗑️ 全クリア</button>
+      <div class="card">
+        <div class="card-title">
+          <span>自動結合・不要区間整理</span>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">現在の区間数</div>
+            <div class="stat-val" id="statSegments">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">選択中の区間</div>
+            <div class="stat-val amber" id="statSelected">0</div>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <label>端点結合の許容距離 <span class="val" id="mergeTolLabel">1.5 m</span></label>
+          <input type="range" id="mergeTolRange" min="0" max="10" step="0.5" value="1.5">
+        </div>
+        <button class="btn btn-primary btn-block btn-sm" id="btnAutoMerge" disabled>🔗 繋がる区間を自動結合する</button>
+
+        <div style="margin-top:8px; padding-top:8px; border-top:1px solid #1e293b;">
+          <div style="font-size:11px; color:#94a3b8; margin-bottom:5px;">一括選択アシスト</div>
+          <div class="btn-grid-2">
+            <button class="btn btn-outline btn-sm" id="btnSelectOtherType" disabled>「その他」を選択</button>
+            <button class="btn btn-outline btn-sm" id="btnSelect25000" disabled>縮尺25000を選択</button>
+          </div>
+          <button class="btn btn-warn btn-block btn-sm" id="btnDeleteOffscreen" disabled style="margin-top:6px;">✂️ 現在の画面外にある区間をすべて削除</button>
+        </div>
       </div>
+
+      <button class="btn btn-success btn-block" id="btnGoPreview" disabled>👁️ 出力プレビューで最終確認へ進む →</button>
     </div>
 
-    <!-- 2. 自動結合＆フィルタ -->
-    <div class="card">
-      <div class="card-title">
-        <span>2. 自動結合・不要種別整理</span>
-      </div>
-      <div class="stats-grid">
-        <div class="stat-box">
-          <div class="stat-label">現在の区間数</div>
-          <div class="stat-val" id="statSegments">0</div>
+    <!-- ============================================================ -->
+    <!-- タブ2: 出力プレビュー＆離島・エリア削除＆ダウンロードパネル -->
+    <!-- ============================================================ -->
+    <div class="tab-pane hidden" id="panePreview">
+      <!-- 地域・離島クラスタ自動検出（小笠原・伊豆諸島・三浦半島などの確認＆一括削除） -->
+      <div class="card">
+        <div class="card-title">
+          <span>🏝️ 収録エリア・離島の自動検出</span>
+          <span class="badge green" id="clusterCountBadge">0 ブロック</span>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">選択中の区間</div>
-          <div class="stat-val amber" id="statSelected">0</div>
+        <p style="font-size:10.5px; color:#94a3b8; margin-bottom:7px; line-height:1.4;">
+          距離で自動グループ化しています。不要な離島（小笠原・伊豆諸島）や他県エリアをここから確認・一括削除できます。
+        </p>
+        <div class="cluster-list" id="clusterList">
+          <div style="font-size:11px; color:#64748b; text-align:center; padding:12px;">データがありません</div>
         </div>
       </div>
 
-      <div class="control-row">
-        <label>端点結合の許容距離 <span class="val" id="mergeTolLabel">1.5 m</span></label>
-        <input type="range" id="mergeTolRange" min="0" max="10" step="0.5" value="1.5">
-      </div>
-      <button class="btn btn-primary btn-block btn-sm" id="btnAutoMerge" disabled>🔗 繋がる区間を自動結合する</button>
-
-      <div style="margin-top:8px; padding-top:8px; border-top:1px solid #1e293b;">
-        <div style="font-size:11px; color:#94a3b8; margin-bottom:5px;">一括選択アシスト（河川境界・粗データ等）</div>
-        <div class="btn-grid-2">
-          <button class="btn btn-outline btn-sm" id="btnSelectOtherType" disabled>「その他」を選択</button>
-          <button class="btn btn-outline btn-sm" id="btnSelect25000" disabled>縮尺25000を選択</button>
+      <!-- 軽量化パラメータ調整（リアルタイムプレビュー反映） -->
+      <div class="card">
+        <div class="card-title">
+          <span>軽量化（頂点間引きプレビュー）</span>
+          <span class="badge" id="reductionBadge">0% 削減</span>
+        </div>
+        <div class="control-row">
+          <label>間引き許容誤差 (Douglas-Peucker) <span class="val" id="simplifyLabel">1.2 m</span></label>
+          <input type="range" id="simplifyRange" min="0" max="5" step="0.2" value="1.2">
+        </div>
+        <div class="control-row">
+          <label>短小ノイズ除外（全長未満を削除） <span class="val" id="minLenLabel">5 m</span></label>
+          <input type="range" id="minLenRange" min="0" max="50" step="5" value="5">
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="chkShowVertices">
+          <span>間引き後の頂点ドットを地図上に表示する</span>
+        </label>
+        <div class="stats-grid" style="margin-top:8px; margin-bottom:0;">
+          <div class="stat-box">
+            <div class="stat-label">出力区間 / 頂点数</div>
+            <div class="stat-val green" id="statVertices">0区間 / 0点</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">出力JSONサイズ</div>
+            <div class="stat-val green" id="statEstSize">0 KB</div>
+          </div>
         </div>
       </div>
-    </div>
 
-    <!-- 3. 軽量化設定 -->
-    <div class="card">
-      <div class="card-title">
-        <span>3. 軽量化（頂点間引き）</span>
-        <span class="badge" id="reductionBadge">0% 削減</span>
-      </div>
-      <div class="control-row">
-        <label>間引き許容誤差 (Douglas-Peucker) <span class="val" id="simplifyLabel">1.2 m</span></label>
-        <input type="range" id="simplifyRange" min="0" max="5" step="0.2" value="1.2">
-      </div>
-      <div class="control-row">
-        <label>短小ノイズ除外（全長未満を削除） <span class="val" id="minLenLabel">5 m</span></label>
-        <input type="range" id="minLenRange" min="0" max="50" step="5" value="5">
-      </div>
-      <div class="stats-grid" style="margin-bottom:0;">
-        <div class="stat-box">
-          <div class="stat-label">元頂点数 → 軽量化後</div>
-          <div class="stat-val green" id="statVertices">0 → 0</div>
+      <!-- ダウンロード出力 -->
+      <div class="card">
+        <div class="card-title">
+          <span>軽量ファイル出力</span>
         </div>
-        <div class="stat-box">
-          <div class="stat-label">推定JSONサイズ</div>
-          <div class="stat-val green" id="statEstSize">0 KB</div>
+        <div class="control-row">
+          <label>出力フォーマット</label>
+          <select id="exportFormat">
+            <option value="encoded_polyline">Encoded Polyline JSON（既存サイト互換・最軽量）</option>
+            <option value="encoded_polyline_meta">Encoded Polyline JSON（種別・点数メタ付き）</option>
+            <option value="geojson">標準 GeoJSON（LineString配列）</option>
+          </select>
         </div>
+        <div class="control-row">
+          <label>グループ名 / ファイル名</label>
+          <input type="text" id="exportGroup" value="coastline_0m" placeholder="例: kanto_coast_0m">
+        </div>
+        <button class="btn btn-success btn-block" id="btnDownload" disabled>💾 軽量JSONをダウンロード</button>
       </div>
-    </div>
-
-    <!-- 4. ダウンロード出力 -->
-    <div class="card">
-      <div class="card-title">
-        <span>4. 軽量ファイル出力</span>
-      </div>
-      <div class="control-row">
-        <label>出力フォーマット</label>
-        <select id="exportFormat">
-          <option value="encoded_polyline">Encoded Polyline JSON（既存サイト互換・最軽量）</option>
-          <option value="encoded_polyline_meta">Encoded Polyline JSON（種別・点数メタ付き）</option>
-          <option value="geojson">標準 GeoJSON（LineString配列）</option>
-        </select>
-      </div>
-      <div class="control-row">
-        <label>グループ名 / ファイル名</label>
-        <input type="text" id="exportGroup" value="coastline_0m" placeholder="例: kanto_coast_0m">
-      </div>
-      <button class="btn btn-success btn-block" id="btnDownload" disabled>💾 軽量JSONをダウンロード</button>
     </div>
   </div>
 </aside>
@@ -482,9 +617,14 @@
     </div>
   </div>
 
+  <div class="preview-banner" id="previewBanner">
+    👁️ 出力プレビュー表示中：現在地図に見えている緑・水色の線がそのまま軽量JSONとして出力されます（クリック・範囲選択で削除可）
+  </div>
+
   <div class="map-statusbar">
     <span class="legend-item"><span class="legend-line" style="background:#00e5ff;"></span>海岸線 (1/2500)</span>
     <span class="legend-item"><span class="legend-line" style="background:#f59e0b;"></span>その他/河川境界</span>
+    <span class="legend-item"><span class="legend-line" style="background:#10b981;"></span>出力プレビュー線</span>
     <span class="legend-item"><span class="legend-line" style="background:#ff2a55; height:4px;"></span>選択中</span>
     <span id="cursorCoord" style="color:#94a3b8; font-family:monospace;">--</span>
   </div>
@@ -502,14 +642,15 @@ let undoStack = [];
 let redoStack = [];
 let loadedFileNames = [];
 let currentMode = 'click';
+let activeMainTab = 'edit'; // 'edit' | 'preview'
 let segIdCounter = 1;
 
 // ============================================================================
 // Leaflet マップ初期化
 // ============================================================================
 const map = L.map('map', {
-  center: [35.65, 139.92],
-  zoom: 12,
+  center: [35.55, 139.85],
+  zoom: 10,
   preferCanvas: true
 });
 
@@ -532,11 +673,37 @@ tileLayers.photo.addTo(map);
 const baseCanvasRenderer = L.canvas({ padding: 0.5, tolerance: 8 });
 const baseLayerGroup = L.layerGroup().addTo(map);
 const highlightLayerGroup = L.layerGroup().addTo(map);
+const vertexLayerGroup = L.layerGroup().addTo(map);
 
 map.on('mousemove', (e) => {
   document.getElementById('cursorCoord').textContent =
     `${e.latlng.lat.toFixed(6)}, ${e.latlng.lng.toFixed(6)}`;
 });
+
+// ============================================================================
+// メインタブ切替（編集モード / 出力プレビューモード）
+// ============================================================================
+function switchMainTab(tab) {
+  activeMainTab = tab;
+  const isEdit = tab === 'edit';
+
+  document.getElementById('tabBtnEdit').className = 'main-tab' + (isEdit ? ' active-edit' : '');
+  document.getElementById('tabBtnPreview').className = 'main-tab' + (!isEdit ? ' active-preview' : '');
+
+  document.getElementById('paneEdit').classList.toggle('hidden', !isEdit);
+  document.getElementById('panePreview').classList.toggle('hidden', isEdit);
+  document.getElementById('previewBanner').style.display = isEdit ? 'none' : 'block';
+
+  if (!isEdit) {
+    buildAndRenderClusters();
+  }
+  renderMapLayers();
+  updateStatsUI();
+}
+
+document.getElementById('tabBtnEdit').addEventListener('click', () => switchMainTab('edit'));
+document.getElementById('tabBtnPreview').addEventListener('click', () => switchMainTab('preview'));
+document.getElementById('btnGoPreview').addEventListener('click', () => switchMainTab('preview'));
 
 // ============================================================================
 // トースト通知・進捗バー
@@ -630,7 +797,6 @@ dropZone.addEventListener('drop', async (e) => {
   e.preventDefault();
   dropZone.classList.remove('dragover');
 
-  // フォルダ丸ごとドロップ対応（DataTransferItem.webkitGetAsEntry）
   const items = e.dataTransfer && e.dataTransfer.items;
   if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
     setProgress(true, 'フォルダ・ファイル一覧を走査中...', 10);
@@ -696,9 +862,6 @@ function traverseFileSystemEntry(entry, outFiles) {
   });
 }
 
-/**
- * 入れ子ZIP（親ZIPの中のメッシュ別子ZIP等）も無限階層まで自動展開して処理する
- */
 async function processBlobOrFileRecursively(blobOrFile, name, stats, depth = 0) {
   if (depth > 8) return;
   const baseName = name.split('/').pop();
@@ -902,6 +1065,181 @@ function parsePosListText(raw) {
     }
   }
   return coords;
+}
+
+// ============================================================================
+// 地域・離島クラスタ自動検出（小笠原・伊豆諸島・本土エリア判別）
+// ============================================================================
+function guessJapanCoastRegionName(lat, lng) {
+  // 小笠原諸島・硫黄島・南鳥島・沖ノ鳥島
+  if (lat < 29.0) {
+    if (lng > 150.0) return '南鳥島周辺';
+    if (lat < 22.0) return '沖ノ鳥島周辺';
+    if (lat < 25.8) return '硫黄島・火山列島周辺';
+    if (lat < 26.9) return '小笠原諸島（母島周辺）';
+    return '小笠原諸島（父島・聟島周辺）';
+  }
+  // 伊豆諸島（北から南へ）
+  if (lat >= 29.0 && lat < 34.95 && lng >= 138.8 && lng <= 140.8) {
+    if (lat < 31.0) return '鳥島・孀婦岩周辺';
+    if (lat < 32.8) return '青ヶ島・ベヨネース列岩周辺';
+    if (lat < 33.4) return '八丈島・八丈小島周辺';
+    if (lat < 33.8) return '御蔵島周辺';
+    if (lat < 34.2) return '三宅島・大野原島周辺';
+    if (lat < 34.33) return '神津島・銭洲周辺';
+    if (lat < 34.48) return '新島・式根島周辺';
+    if (lat < 34.62) return '利島・鵜渡根島周辺';
+    return '伊豆大島周辺';
+  }
+  // 関東本土側の大まかな地域名
+  if (lat >= 34.95 && lat <= 35.38 && lng >= 139.50 && lng <= 139.76) {
+    return '三浦半島・横須賀〜城ヶ島エリア';
+  }
+  if (lat >= 35.10 && lat <= 35.38 && lng >= 139.08 && lng < 139.50) {
+    return '湘南・西湘〜真鶴エリア';
+  }
+  if (lat >= 35.35 && lat <= 35.72 && lng >= 139.60 && lng <= 140.15) {
+    return '東京湾（羽田・都心・浦安・船橋・木更津）';
+  }
+  if (lat >= 34.88 && lat < 35.35 && lng > 139.76 && lng <= 140.45) {
+    return '房総半島（内房・館山・南房総・外房）';
+  }
+  if (lat > 35.35 && lat <= 35.85 && lng > 140.15 && lng <= 141.0) {
+    return '九十九里・銚子エリア';
+  }
+  if (lat > 35.85 && lng >= 140.4) {
+    return '茨城沿岸（鹿島灘・大洗・日立）';
+  }
+  return `沿岸ブロック (${lat.toFixed(2)}°N, ${lng.toFixed(2)}°E)`;
+}
+
+function buildAndRenderClusters() {
+  const listEl = document.getElementById('clusterList');
+  const badgeEl = document.getElementById('clusterCountBadge');
+  if (segments.length === 0) {
+    badgeEl.textContent = '0 ブロック';
+    listEl.innerHTML = '<div style="font-size:11px; color:#64748b; text-align:center; padding:12px;">データがありません</div>';
+    return;
+  }
+
+  // 各区間の中心座標とバウンディングボックスを算出
+  const items = segments.map(s => {
+    let minLat = 90, maxLat = -90, minLng = 180, maxLng = -180;
+    for (const pt of s.coords) {
+      if (pt[0] < minLat) minLat = pt[0];
+      if (pt[0] > maxLat) maxLat = pt[0];
+      if (pt[1] < minLng) minLng = pt[1];
+      if (pt[1] > maxLng) maxLng = pt[1];
+    }
+    return {
+      seg: s,
+      cLat: (minLat + maxLat) * 0.5,
+      cLng: (minLng + maxLng) * 0.5,
+      minLat, maxLat, minLng, maxLng,
+      visited: false
+    };
+  });
+
+  // 空間距離（約12km以内）でクラスタリング
+  const clusters = [];
+  const MERGE_DIST_M = 12000;
+
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].visited) continue;
+    items[i].visited = true;
+    const queue = [items[i]];
+    const members = [items[i]];
+
+    while (queue.length > 0) {
+      const cur = queue.shift();
+      for (let j = 0; j < items.length; j++) {
+        if (items[j].visited) continue;
+        // バウンディングボックス同士の最短距離を概算
+        const dLat = Math.max(0, Math.max(cur.minLat - items[j].maxLat, items[j].minLat - cur.maxLat));
+        const dLng = Math.max(0, Math.max(cur.minLng - items[j].maxLng, items[j].minLng - cur.maxLng));
+        const approxM = Math.hypot(dLat * 111320, dLng * 91000);
+        if (approxM <= MERGE_DIST_M) {
+          items[j].visited = true;
+          queue.push(items[j]);
+          members.push(items[j]);
+        }
+      }
+    }
+
+    let cMinLat = 90, cMaxLat = -90, cMinLng = 180, cMaxLng = -180;
+    let ptsSum = 0;
+    for (const m of members) {
+      if (m.minLat < cMinLat) cMinLat = m.minLat;
+      if (m.maxLat > cMaxLat) cMaxLat = m.maxLat;
+      if (m.minLng < cMinLng) cMinLng = m.minLng;
+      if (m.maxLng > cMaxLng) cMaxLng = m.maxLng;
+      ptsSum += m.seg.coords.length;
+    }
+    const midLat = (cMinLat + cMaxLat) * 0.5;
+    const midLng = (cMinLng + cMaxLng) * 0.5;
+    const label = guessJapanCoastRegionName(midLat, midLng);
+    const isRemote = midLat < 34.95 || midLng > 141.0;
+
+    clusters.push({
+      label,
+      isRemote,
+      segIds: members.map(m => m.seg.id),
+      ptsCount: ptsSum,
+      bounds: [[cMinLat, cMinLng], [cMaxLat, cMaxLng]]
+    });
+  }
+
+  // 離島（isRemote）や区間数の多い順に並べる
+  clusters.sort((a, b) => {
+    if (a.isRemote !== b.isRemote) return a.isRemote ? -1 : 1;
+    return b.segIds.length - a.segIds.length;
+  });
+
+  badgeEl.textContent = `${clusters.length} ブロック`;
+  listEl.innerHTML = '';
+
+  clusters.forEach((cl) => {
+    const div = document.createElement('div');
+    div.className = 'cluster-item' + (cl.isRemote ? ' is-remote' : '');
+
+    const titlePrefix = cl.isRemote ? '🏝️ ' : '📍 ';
+    div.innerHTML = `
+      <div class="cluster-top">
+        <div>
+          <div class="cluster-name">${titlePrefix}${cl.label}</div>
+          <div class="cluster-meta">${cl.segIds.length} 区間 / ${cl.ptsCount.toLocaleString()} 頂点</div>
+        </div>
+      </div>
+      <div class="cluster-actions">
+        <button class="btn btn-outline btn-xs act-zoom">🔍 場所を見る</button>
+        <button class="btn btn-primary btn-xs act-select">☑️ 一括選択</button>
+        <button class="btn btn-danger btn-xs act-delete">🗑️ この地域を削除</button>
+      </div>
+    `;
+
+    div.querySelector('.act-zoom').addEventListener('click', () => {
+      map.fitBounds(cl.bounds, { padding: [40, 40], maxZoom: 13 });
+    });
+
+    div.querySelector('.act-select').addEventListener('click', () => {
+      cl.segIds.forEach(id => selectedIds.add(id));
+      updateSelectionUI();
+      renderMapLayers();
+      map.fitBounds(cl.bounds, { padding: [40, 40], maxZoom: 13 });
+      showToast(`「${cl.label}」の ${cl.segIds.length} 区間を選択しました`);
+    });
+
+    div.querySelector('.act-delete').addEventListener('click', () => {
+      pushUndoState();
+      const idSet = new Set(cl.segIds);
+      segments = segments.filter(s => !idSet.has(s.id));
+      cl.segIds.forEach(id => selectedIds.delete(id));
+      refreshAll();
+      showToast(`「${cl.label}」(${cl.segIds.length}区間) を削除しました`);
+    });
+
+    listEl.appendChild(div);
+  });
 }
 
 // ============================================================================
@@ -1155,19 +1493,29 @@ function decodePolyline1e5(str) {
 function renderMapLayers() {
   baseLayerGroup.clearLayers();
   highlightLayerGroup.clearLayers();
+  vertexLayerGroup.clearLayers();
 
   const simplifyTol = parseFloat(document.getElementById('simplifyRange').value) || 0;
+  const minLen = parseFloat(document.getElementById('minLenRange').value) || 0;
+  const isPreview = activeMainTab === 'preview';
+  const showVertices = isPreview && document.getElementById('chkShowVertices').checked;
 
   for (const seg of segments) {
+    if (isPreview && minLen > 0 && calcPolylineLengthMeters(seg.coords) < minLen) {
+      continue;
+    }
+
     const isSelected = selectedIds.has(seg.id);
     const displayCoords = simplifyTol > 0 ? douglasPeucker(seg.coords, simplifyTol) : seg.coords;
 
-    const baseColor = seg.type === 'その他' ? '#f59e0b' : '#00e5ff';
+    let baseColor = seg.type === 'その他' ? '#f59e0b' : '#00e5ff';
+    if (isPreview) baseColor = '#10b981';
+
     const line = L.polyline(displayCoords, {
       renderer: baseCanvasRenderer,
       color: isSelected ? '#ff2a55' : baseColor,
-      weight: isSelected ? 4.5 : 2.5,
-      opacity: isSelected ? 1.0 : 0.88
+      weight: isSelected ? 4.5 : (isPreview ? 3.0 : 2.5),
+      opacity: isSelected ? 1.0 : 0.9
     });
 
     line.on('click', (e) => {
@@ -1186,8 +1534,28 @@ function renderMapLayers() {
       });
       glow.addTo(highlightLayerGroup);
     }
+
+    if (showVertices && map.getZoom() >= 13) {
+      for (const pt of displayCoords) {
+        L.circleMarker(pt, {
+          renderer: baseCanvasRenderer,
+          radius: 2.5,
+          color: '#ffffff',
+          fillColor: '#059669',
+          fillOpacity: 1,
+          weight: 1,
+          interactive: false
+        }).addTo(vertexLayerGroup);
+      }
+    }
   }
 }
+
+map.on('zoomend', () => {
+  if (activeMainTab === 'preview' && document.getElementById('chkShowVertices').checked) {
+    renderMapLayers();
+  }
+});
 
 function handleSegmentClick(seg, clickLatLng) {
   if (currentMode === 'click') {
@@ -1334,7 +1702,7 @@ function updateStatsUI() {
   const exported = getProcessedSegmentsForExport();
   const newPts = exported.reduce((acc, s) => acc + s.coords.length, 0);
 
-  document.getElementById('statVertices').textContent = `${origPts.toLocaleString()} → ${newPts.toLocaleString()}`;
+  document.getElementById('statVertices').textContent = `${exported.length}区間 / ${newPts.toLocaleString()}点`;
   const pct = origPts > 0 ? Math.round((1 - newPts / origPts) * 100) : 0;
   document.getElementById('reductionBadge').textContent = `${Math.max(0, pct)}% 削減`;
 
@@ -1345,14 +1713,23 @@ function updateStatsUI() {
   document.getElementById('statEstSize').textContent =
     estBytes > 1024 ? `${(estBytes / 1024).toFixed(1)} KB` : `${estBytes} B`;
 
-  ['btnFitBounds', 'btnClearAll', 'btnAutoMerge', 'btnSelectOtherType', 'btnSelect25000', 'btnDownload']
-    .forEach(id => { document.getElementById(id).disabled = !hasData; });
+  [
+    'btnFitBounds', 'btnClearAll', 'btnAutoMerge',
+    'btnSelectOtherType', 'btnSelect25000', 'btnDeleteOffscreen',
+    'btnGoPreview', 'btnDownload'
+  ].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !hasData;
+  });
 
   updateSelectionUI();
   updateUndoRedoButtons();
 }
 
 function refreshAll(fitToData = false) {
+  if (activeMainTab === 'preview') {
+    buildAndRenderClusters();
+  }
   renderMapLayers();
   updateStatsUI();
   if (fitToData && segments.length > 0) {
@@ -1449,13 +1826,33 @@ document.getElementById('btnSelect25000').addEventListener('click', () => {
   showToast(`縮尺25000の ${cnt} 区間を選択しました`);
 });
 
+// 現在の画面外にある区間をすべて削除（離島・遠方一括カット）
+document.getElementById('btnDeleteOffscreen').addEventListener('click', () => {
+  if (segments.length === 0) return;
+  const viewBounds = map.getBounds();
+  const toDelete = segments.filter(s => !s.coords.some(pt => viewBounds.contains(L.latLng(pt[0], pt[1]))));
+  if (toDelete.length === 0) {
+    showToast('現在の画面外にある区間はありませんでした');
+    return;
+  }
+  pushUndoState();
+  const delIds = new Set(toDelete.map(s => s.id));
+  segments = segments.filter(s => !delIds.has(s.id));
+  delIds.forEach(id => selectedIds.delete(id));
+  refreshAll();
+  showToast(`画面外の ${toDelete.length} 区間を一括削除しました（Ctrl+Zで戻せます）`);
+});
+
 document.getElementById('simplifyRange').addEventListener('input', (e) => {
   document.getElementById('simplifyLabel').textContent = `${e.target.value} m`;
   refreshAll();
 });
 document.getElementById('minLenRange').addEventListener('input', (e) => {
   document.getElementById('minLenLabel').textContent = `${e.target.value} m`;
-  updateStatsUI();
+  refreshAll();
+});
+document.getElementById('chkShowVertices').addEventListener('change', () => {
+  renderMapLayers();
 });
 
 document.getElementById('btnFitBounds').addEventListener('click', fitMapToSegments);
