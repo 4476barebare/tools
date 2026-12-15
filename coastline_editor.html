@@ -850,6 +850,13 @@ function pureJsInflateRaw(data) {
   return new Uint8Array(out);
 }
 
+function isZipBuffer(buffer) {
+  if (!buffer || buffer.byteLength < 4) return false;
+  const v = new DataView(buffer);
+  const sig = v.getUint32(0, true);
+  return sig === 0x04034b50 || sig === 0x06054b50 || sig === 0x02014b50;
+}
+
 async function extractZipEntries(arrayBuffer) {
   const bytes = new Uint8Array(arrayBuffer);
   const view = new DataView(arrayBuffer);
@@ -857,36 +864,83 @@ async function extractZipEntries(arrayBuffer) {
   const decoder = new TextDecoder('utf-8');
   const results = [];
 
-  // ローカルファイルヘッダ (0x04034b50) を直接スキャンして展開（ZIP64・オフセットズレ・データ記述子にも対応）
+  // 1. まず End of Central Directory (0x06054b50) から Central Directory を辿る（正確な圧縮サイズを取得可能）
+  let eocdOffset = -1;
+  const searchMin = Math.max(0, len - 65557);
+  for (let i = len - 22; i >= searchMin; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+
+  if (eocdOffset >= 0) {
+    const cdCount = view.getUint16(eocdOffset + 10, true);
+    const cdSize = view.getUint32(eocdOffset + 12, true);
+    const cdOffset = view.getUint32(eocdOffset + 16, true);
+
+    if (cdOffset + cdSize <= len && cdCount > 0) {
+      let ptr = cdOffset;
+      for (let c = 0; c < cdCount && ptr + 46 <= cdOffset + cdSize; c++) {
+        if (view.getUint32(ptr, true) !== 0x02014b50) break;
+        const method = view.getUint16(ptr + 10, true);
+        const compSize = view.getUint32(ptr + 20, true);
+        const fnLen = view.getUint16(ptr + 28, true);
+        const exLen = view.getUint16(ptr + 30, true);
+        const cmLen = view.getUint16(ptr + 32, true);
+        const localHdrOffset = view.getUint32(ptr + 42, true);
+
+        const nameBytes = bytes.subarray(ptr + 46, ptr + 46 + fnLen);
+        const entryName = decoder.decode(nameBytes);
+        ptr += 46 + fnLen + exLen + cmLen;
+
+        if (entryName.endsWith('/') || compSize === 0) continue;
+        if (localHdrOffset + 30 > len || view.getUint32(localHdrOffset, true) !== 0x04034b50) continue;
+
+        const lFnLen = view.getUint16(localHdrOffset + 26, true);
+        const lExLen = view.getUint16(localHdrOffset + 28, true);
+        const dataStart = localHdrOffset + 30 + lFnLen + lExLen;
+        if (dataStart + compSize > len) continue;
+
+        try {
+          const compSlice = bytes.subarray(dataStart, dataStart + compSize);
+          let outBytes = null;
+          if (method === 0) outBytes = compSlice.slice();
+          else if (method === 8) outBytes = await inflateRawBytes(compSlice);
+          if (outBytes && outBytes.byteLength > 0) {
+            results.push({ name: entryName, buffer: outBytes.buffer });
+          }
+        } catch (e) {
+          console.warn('CDエントリ展開失敗:', entryName, e);
+        }
+      }
+      if (results.length > 0) return results;
+    }
+  }
+
+  // 2. フォールバック：ローカルファイルヘッダ (0x04034b50) を直接スキャン
   let p = 0;
   while (p + 30 <= len) {
-    const sig = view.getUint32(p, true);
-    if (sig !== 0x04034b50) {
+    if (view.getUint32(p, true) !== 0x04034b50) {
       p++;
       continue;
     }
-
     const flags = view.getUint16(p + 6, true);
     const method = view.getUint16(p + 8, true);
     let compSize = view.getUint32(p + 18, true);
     const fnLen = view.getUint16(p + 26, true);
     const exLen = view.getUint16(p + 28, true);
-
     if (p + 30 + fnLen + exLen > len) break;
+
     const fileName = decoder.decode(bytes.subarray(p + 30, p + 30 + fnLen));
     const dataStart = p + 30 + fnLen + exLen;
 
-    // データ記述子 (bit 3) ありで compSize == 0 の場合、次のシグネチャまで探索
     if ((flags & 0x08) !== 0 && compSize === 0) {
       let endScan = dataStart;
       let foundEnd = false;
       while (endScan + 4 <= len) {
-        if (view.getUint32(endScan, true) === 0x08074b50) {
-          compSize = endScan - dataStart;
-          foundEnd = true;
-          break;
-        }
-        if (view.getUint32(endScan, true) === 0x02014b50) {
+        const s = view.getUint32(endScan, true);
+        if (s === 0x08074b50 || s === 0x02014b50) {
           compSize = endScan - dataStart;
           foundEnd = true;
           break;
@@ -897,24 +951,19 @@ async function extractZipEntries(arrayBuffer) {
     }
 
     if (dataStart + compSize > len) break;
-
     if (!fileName.endsWith('/') && compSize > 0) {
-      const compSlice = bytes.subarray(dataStart, dataStart + compSize);
       try {
+        const compSlice = bytes.subarray(dataStart, dataStart + compSize);
         let outBytes = null;
-        if (method === 0) {
-          outBytes = compSlice.slice();
-        } else if (method === 8) {
-          outBytes = await inflateRawBytes(compSlice);
-        }
+        if (method === 0) outBytes = compSlice.slice();
+        else if (method === 8) outBytes = await inflateRawBytes(compSlice);
         if (outBytes && outBytes.byteLength > 0) {
           results.push({ name: fileName, buffer: outBytes.buffer });
         }
       } catch (e) {
-        console.warn('エントリ展開スキップ:', fileName, e);
+        console.warn('ローカルエントリ展開失敗:', fileName, e);
       }
     }
-
     p = dataStart + compSize;
   }
 
@@ -922,11 +971,11 @@ async function extractZipEntries(arrayBuffer) {
 }
 
 async function processBufferRecursive(buffer, fileName, stats, depth = 0) {
-  if (depth > 8) return;
-  const base = fileName.split('/').pop();
+  if (depth > 8 || !buffer) return;
+  const base = fileName.split('/').pop() || 'file';
   const lower = base.toLowerCase();
 
-  if (lower.endsWith('.zip')) {
+  if (lower.endsWith('.zip') || isZipBuffer(buffer)) {
     try {
       const entries = await extractZipEntries(buffer);
       for (const ent of entries) {
