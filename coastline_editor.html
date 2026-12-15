@@ -191,6 +191,47 @@
 
   .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  .merge-tol-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 7px;
+    padding-top: 7px;
+    border-top: 1px solid #1e293b;
+  }
+  .merge-tol-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .tol-switch {
+    display: inline-flex;
+    background: #1e293b;
+    border: 1px solid #475569;
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+    flex: 1;
+    max-width: 210px;
+  }
+  .tol-opt {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 5px 4px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tol-opt.active {
+    background: #0284c7;
+    color: #fff;
+  }
 
   .btn {
     border: 1px solid transparent;
@@ -342,7 +383,7 @@
       <div class="pill-group">
         <button class="m-btn" id="btnUndo" disabled>↩</button>
         <button class="m-btn" id="btnRedo" disabled>↪</button>
-        <button class="m-btn active-green" id="btnTileToggle">🛰️写真</button>
+        <button class="m-btn active-green" id="btnTileToggle">🗺️白地図</button>
       </div>
     </div>
 
@@ -390,8 +431,16 @@
             <button class="btn btn-ghost btn-sm" id="btnClearSel" disabled>選択解除</button>
             <button class="btn btn-amber btn-sm" id="btnDelOffscreen" disabled>✂️ 画面外削除</button>
           </div>
+          <div class="merge-tol-bar">
+            <span class="merge-tol-label">自動結合距離:</span>
+            <div class="tol-switch" id="mergeTolSwitch" role="radiogroup" aria-label="自動結合距離切替">
+              <button type="button" class="tol-opt active" data-tol="1.5">1.5m</button>
+              <button type="button" class="tol-opt" data-tol="3">3m</button>
+              <button type="button" class="tol-opt" data-tol="4.5">4.5m</button>
+            </div>
+          </div>
           <div class="row-2" style="margin-top:6px;">
-            <button class="btn btn-ghost btn-sm" id="btnAutoMergeNear" disabled>🔗 1.5m以内の端点結合</button>
+            <button class="btn btn-blue btn-sm" id="btnAutoMergeNear" disabled>🔗 1.5m以内を結合</button>
             <button class="btn btn-ghost btn-sm" id="btnClearAll" disabled>全データ消去</button>
           </div>
         </div>
@@ -506,7 +555,8 @@ let segIdSeq = 1;
 
 let activeTool = 'select'; // 'select' | 'box' | 'connect' | 'split' | 'instant'
 let activeTab = 'load';    // 'load' | 'connect' | 'preview'
-let tileMode = 'photo';    // 'photo' | 'pale' | 'grid'
+let tileMode = 'blank';    // 'blank' | 'pale' | 'photo' | 'grid'
+let autoMergeTol = 1.5;    // 1.5 | 3 | 4.5 (m)
 let showSeaMaskPreview = true;
 
 // 端点接続＆X/Y交点検索ステート
@@ -1204,9 +1254,9 @@ async function handleFileInput(files) {
   }
 
   if (stats.segs > 0) {
-    setLoadStatus(`近接端点を自動結合中... (${stats.segs}区間)`);
+    setLoadStatus(`近接端点(${autoMergeTol}m以内)を自動結合中... (${stats.segs}区間)`);
     await new Promise(r => setTimeout(r, 10));
-    autoMergeNearEndpoints(1.5, true);
+    autoMergeNearEndpoints(autoMergeTol, true);
     refreshAll(true);
     const okMsg = `読込完了：${stats.files}ファイル（ZIP:${stats.zips}）→ 現在 ${segments.length}区間`;
     setLoadStatus(okMsg, false);
@@ -1536,7 +1586,9 @@ function getTileImage(mode, z, x, y) {
   img.onload = () => { entry.loaded = true; requestRender(); };
   img.onerror = () => { entry.error = true; };
 
-  if (mode === 'photo') {
+  if (mode === 'blank') {
+    img.src = `https://cyberjapandata.gsi.go.jp/xyz/blank/${z}/${wx}/${y}.png`;
+  } else if (mode === 'photo') {
     img.src = `https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/${z}/${wx}/${y}.jpg`;
   } else if (mode === 'pale') {
     img.src = `https://cyberjapandata.gsi.go.jp/xyz/pale/${z}/${wx}/${y}.png`;
@@ -1572,12 +1624,16 @@ function drawMap() {
   const h = canvas.clientHeight;
   if (w === 0 || h === 0) return;
 
-  // 1. 背景クリア
-  ctx.fillStyle = '#081226';
+  const isLightMap = (tileMode === 'blank' || tileMode === 'pale');
+
+  // 1. 背景クリア（白地図・淡色地図時は明るい背景色）
+  ctx.fillStyle = isLightMap ? '#e2e8f0' : '#081226';
   ctx.fillRect(0, 0, w, h);
 
-  // 2. 地図タイル描画（オンライン時）＋グリッド線
-  const tz = Math.max(2, Math.min(18, Math.round(mapState.zoom)));
+  // 2. 地図タイル描画（国土地理院タイルごとの対応ズーム範囲でクランプして拡大縮小に対応）
+  const minTz = (tileMode === 'blank' || tileMode === 'pale') ? 5 : 2;
+  const maxTz = (tileMode === 'blank') ? 14 : 18;
+  const tz = Math.max(minTz, Math.min(maxTz, Math.round(mapState.zoom)));
   const scaleFactor = Math.pow(2, mapState.zoom - tz);
   const tileSize = 256 * scaleFactor;
   const cWorld = latLngToWorldPx(mapState.centerLat, mapState.centerLng, tz);
@@ -1601,7 +1657,7 @@ function drawMap() {
   }
 
   // 緯度経度グリッド（タイル未読込時や交点確認時の基準線として常に薄く表示）
-  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.strokeStyle = isLightMap ? 'rgba(100, 116, 139, 0.2)' : 'rgba(148, 163, 184, 0.14)';
   ctx.lineWidth = 1;
   const step = mapState.zoom >= 13 ? 0.01 : (mapState.zoom >= 10 ? 0.1 : 1.0);
   const tl = screenToLatLng(0, 0);
@@ -1665,17 +1721,19 @@ function drawMap() {
     });
 
     if (isSel) {
-      ctx.strokeStyle = '#ff2a55';
+      ctx.strokeStyle = '#e11d48';
       ctx.lineWidth = 4;
     } else if (closed) {
-      ctx.strokeStyle = '#34d399'; // 閉ポリゴン：エメラルドグリーン
+      ctx.strokeStyle = isLightMap ? '#059669' : '#34d399'; // 閉ポリゴン：緑
       ctx.lineWidth = 2.6;
     } else if (seg.type === 'その他') {
-      ctx.strokeStyle = '#f59e0b';
+      ctx.strokeStyle = isLightMap ? '#d97706' : '#f59e0b';
       ctx.lineWidth = 2.2;
     } else {
-      ctx.strokeStyle = activeTab === 'preview' ? '#fb923c' : '#38bdf8'; // プレビュー中の未閉合はオレンジ警告
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = activeTab === 'preview'
+        ? (isLightMap ? '#ea580c' : '#fb923c')
+        : (isLightMap ? '#0284c7' : '#38bdf8');
+      ctx.lineWidth = 2.5;
     }
     ctx.stroke();
 
@@ -2238,15 +2296,18 @@ document.getElementById('btnUndo').addEventListener('click', doUndo);
 document.getElementById('btnRedo').addEventListener('click', doRedo);
 
 document.getElementById('btnTileToggle').addEventListener('click', (e) => {
-  if (tileMode === 'photo') {
+  if (tileMode === 'blank') {
     tileMode = 'pale';
     e.target.textContent = '🗺️淡色';
   } else if (tileMode === 'pale') {
+    tileMode = 'photo';
+    e.target.textContent = '🛰️写真';
+  } else if (tileMode === 'photo') {
     tileMode = 'grid';
     e.target.textContent = '🌐線のみ';
   } else {
-    tileMode = 'photo';
-    e.target.textContent = '🛰️写真';
+    tileMode = 'blank';
+    e.target.textContent = '🗺️白地図';
   }
   requestRender();
 });
@@ -2313,7 +2374,31 @@ document.getElementById('btnDelOffscreen').addEventListener('click', () => {
   toast(`画面外の${offSegs.length}区間を一括削除しました`);
 });
 
-document.getElementById('btnAutoMergeNear').addEventListener('click', () => autoMergeNearEndpoints(1.5, false));
+function setAutoMergeTol(nextTol) {
+  autoMergeTol = Number(nextTol) || 1.5;
+  const sw = document.getElementById('mergeTolSwitch');
+  if (sw) {
+    sw.querySelectorAll('.tol-opt').forEach(btn => {
+      const isMatch = Number(btn.getAttribute('data-tol')) === autoMergeTol;
+      btn.classList.toggle('active', isMatch);
+    });
+  }
+  const mergeBtn = document.getElementById('btnAutoMergeNear');
+  if (mergeBtn) {
+    mergeBtn.textContent = `🔗 ${autoMergeTol}m以内を結合`;
+  }
+}
+
+document.getElementById('mergeTolSwitch').addEventListener('click', (e) => {
+  const btn = e.target.closest('.tol-opt');
+  if (!btn) return;
+  const val = parseFloat(btn.getAttribute('data-tol'));
+  if (!Number.isFinite(val)) return;
+  setAutoMergeTol(val);
+  toast(`自動結合距離を ${val}m に切り替えました`);
+});
+
+document.getElementById('btnAutoMergeNear').addEventListener('click', () => autoMergeNearEndpoints(autoMergeTol, false));
 document.getElementById('btnClearAll').addEventListener('click', () => {
   saveUndo();
   segments = [];
