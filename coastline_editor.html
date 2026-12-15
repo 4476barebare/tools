@@ -323,6 +323,7 @@
   }
   .toast.show { opacity: 1; }
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" async></script>
 </head>
 <body>
 <div class="app">
@@ -375,8 +376,9 @@
           <button class="btn btn-blue" id="btnPickFiles">📦 ZIP / XML / JSON読込</button>
           <button class="btn btn-blue" id="btnPickFolder">📂 フォルダ一括読込</button>
         </div>
-        <input type="file" id="fileInput" multiple accept=".xml,.zip,.gml,.json,.geojson" style="display:none;">
+        <input type="file" id="fileInput" multiple style="display:none;">
         <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
+        <div id="loadStatusLog" style="font-size:10.5px; color:#94a3b8; background:#0f172a; border:1px solid #334155; border-radius:6px; padding:5px 8px; line-height:1.4;">待機中：ZIP・XML・JSONを選択してください</div>
 
         <div class="box">
           <div class="stat-line">
@@ -970,35 +972,79 @@ async function extractZipEntries(arrayBuffer) {
   return results;
 }
 
+async function unpackZipUnified(buffer) {
+  // JSZip が読み込めていれば優先使用（国土地理院ZIP・入れ子ZIPでの実績あり）
+  if (typeof JSZip !== 'undefined') {
+    try {
+      const zip = await JSZip.loadAsync(buffer);
+      const out = [];
+      const entries = [];
+      zip.forEach((relPath, entry) => {
+        if (!entry.dir) entries.push(entry);
+      });
+      for (const entry of entries) {
+        const ab = await entry.async('arraybuffer');
+        if (ab && ab.byteLength > 0) {
+          out.push({ name: entry.name, buffer: ab });
+        }
+      }
+      return out;
+    } catch (e) {
+      console.warn('JSZip展開フォールバック:', e);
+    }
+  }
+  return await extractZipEntries(buffer);
+}
+
+function decodeTextSmart(buffer) {
+  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(buffer);
+  return utf8.replace(/^﻿/, '');
+}
+
 async function processBufferRecursive(buffer, fileName, stats, depth = 0) {
-  if (depth > 8 || !buffer) return;
-  const base = fileName.split('/').pop() || 'file';
+  if (depth > 8 || !buffer || buffer.byteLength === 0) return;
+  const base = (fileName || 'file').split(/[\/]/).pop() || 'file';
   const lower = base.toLowerCase();
 
   if (lower.endsWith('.zip') || isZipBuffer(buffer)) {
+    stats.zips++;
     try {
-      const entries = await extractZipEntries(buffer);
+      const entries = await unpackZipUnified(buffer);
+      if (!entries || entries.length === 0) {
+        stats.errors.push(`ZIP空/展開不可: ${base}`);
+        return;
+      }
       for (const ent of entries) {
         await processBufferRecursive(ent.buffer, ent.name, stats, depth + 1);
       }
     } catch (e) {
       console.error('ZIP展開失敗:', base, e);
-      toast(`ZIP展開エラー: ${base}`, true);
+      stats.errors.push(`ZIP展開エラー(${base}): ${e.message || e}`);
     }
-  } else if (lower.endsWith('.xml') || lower.endsWith('.gml')) {
-    const text = new TextDecoder('utf-8').decode(buffer);
+    return;
+  }
+
+  const text = decodeTextSmart(buffer);
+  const head = text.slice(0, 512).trim();
+
+  // XML / GML 判定（拡張子または先頭内容）
+  if (lower.endsWith('.xml') || lower.endsWith('.gml') || head.startsWith('<?xml') || head.includes('<Dataset') || head.includes('<Cstline') || head.includes('posList')) {
     const cnt = parseXmlGml(text, base);
     if (cnt > 0) {
       stats.files++;
       stats.segs += cnt;
     }
-  } else if (lower.endsWith('.json') || lower.endsWith('.geojson')) {
-    const text = new TextDecoder('utf-8').decode(buffer);
+    return;
+  }
+
+  // JSON / GeoJSON 判定（拡張子または先頭内容）
+  if (lower.endsWith('.json') || lower.endsWith('.geojson') || head.startsWith('[') || head.startsWith('{')) {
     const cnt = parseJsonFile(text, base);
     if (cnt > 0) {
       stats.files++;
       stats.segs += cnt;
     }
+    return;
   }
 }
 
@@ -1054,6 +1100,19 @@ function parseXmlGml(xmlText, fileName) {
       added++;
     }
   }
+
+  // DOMParser で名前空間・構文差異により0件だった場合の最終フォールバック（正規表現抽出）
+  if (added === 0 && cleanText.includes('posList')) {
+    const rePos = /<(?:[a-zA-Z0-9_-]+:)?posList[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?posList>/g;
+    let m;
+    while ((m = rePos.exec(cleanText)) !== null) {
+      const coords = parsePosList(m[1]);
+      if (coords.length >= 2) {
+        segments.push({ id: segIdSeq++, coords, type: '海岸線', level: '2500', source: fileName });
+        added++;
+      }
+    }
+  }
   return added;
 }
 
@@ -1075,6 +1134,14 @@ function parseJsonFile(jsonText, fileName) {
   try {
     const data = JSON.parse(jsonText);
     let added = 0;
+    const pushRing = (rawCoords, segType) => {
+      const coords = rawCoords.map(c => [Number(c[1]), Number(c[0])]).filter(c => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+      if (coords.length >= 2) {
+        segments.push({ id: segIdSeq++, coords, type: segType || '海岸線', level: '2500', source: fileName });
+        added++;
+      }
+    };
+
     if (Array.isArray(data)) {
       for (const item of data) {
         if (item && typeof item.p === 'string') {
@@ -1087,40 +1154,68 @@ function parseJsonFile(jsonText, fileName) {
       }
     } else if (data && data.type === 'FeatureCollection' && Array.isArray(data.features)) {
       for (const f of data.features) {
-        if (f.geometry && f.geometry.type === 'LineString') {
-          const coords = f.geometry.coordinates.map(c => [c[1], c[0]]);
-          if (coords.length >= 2) {
-            segments.push({ id: segIdSeq++, coords, type: (f.properties && f.properties.type) || '海岸線', level: '2500', source: fileName });
-            added++;
+        if (!f || !f.geometry) continue;
+        const g = f.geometry;
+        const t = (f.properties && f.properties.type) || '海岸線';
+        if (g.type === 'LineString') {
+          pushRing(g.coordinates, t);
+        } else if (g.type === 'MultiLineString' || g.type === 'Polygon') {
+          for (const ring of g.coordinates) pushRing(ring, t);
+        } else if (g.type === 'MultiPolygon') {
+          for (const poly of g.coordinates) {
+            for (const ring of poly) pushRing(ring, t);
           }
         }
       }
     }
     return added;
   } catch (e) {
+    console.error('JSON解析エラー:', fileName, e);
     return 0;
   }
 }
 
-async function handleFileInput(files) {
-  if (!files || !files.length) return;
-  saveUndo();
-  const stats = { files: 0, segs: 0 };
-  toast('ファイル展開・読込中...');
-  await new Promise(r => setTimeout(r, 20));
+function setLoadStatus(msg, isErr = false) {
+  const el = document.getElementById('loadStatusLog');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isErr ? '#fca5a5' : '#7dd3fc';
+  el.style.borderColor = isErr ? '#dc2626' : '#0284c7';
+}
 
-  for (const file of files) {
-    const buf = await file.arrayBuffer();
-    await processBufferRecursive(buf, file.name, stats, 0);
+async function handleFileInput(files) {
+  const fileArr = Array.from(files || []);
+  if (!fileArr.length) return;
+  saveUndo();
+  const stats = { files: 0, segs: 0, zips: 0, errors: [] };
+  setLoadStatus(`展開・解析中... (${fileArr.length}件)`);
+  toast(`読込中... (${fileArr.length}件)`);
+  await new Promise(r => setTimeout(r, 15));
+
+  for (let i = 0; i < fileArr.length; i++) {
+    const file = fileArr[i];
+    try {
+      setLoadStatus(`読込中 (${i + 1}/${fileArr.length}): ${file.name}`);
+      const buf = await file.arrayBuffer();
+      await processBufferRecursive(buf, file.name, stats, 0);
+    } catch (err) {
+      stats.errors.push(`読込失敗(${file.name}): ${err.message || err}`);
+    }
   }
 
   if (stats.segs > 0) {
+    setLoadStatus(`近接端点を自動結合中... (${stats.segs}区間)`);
+    await new Promise(r => setTimeout(r, 10));
     autoMergeNearEndpoints(1.5, true);
     refreshAll(true);
-    toast(`${stats.files}ファイル読込完了（${segments.length}区間）`);
+    const okMsg = `読込完了：${stats.files}ファイル（ZIP:${stats.zips}）→ 現在 ${segments.length}区間`;
+    setLoadStatus(okMsg, false);
+    toast(okMsg);
   } else {
     undoStack.pop();
     updateButtons();
+    const detail = stats.errors.length > 0 ? stats.errors[0] : '対象ファイルにCstline/posListまたはPolyline JSONが含まれていません';
+    setLoadStatus(`読込0件：${detail}`, true);
     toast('有効な海岸線データがありませんでした', true);
   }
 }
@@ -2166,13 +2261,19 @@ document.getElementById('btnZoomOut').addEventListener('click', () => {
 
 document.getElementById('btnPickFiles').addEventListener('click', () => document.getElementById('fileInput').click());
 document.getElementById('btnPickFolder').addEventListener('click', () => document.getElementById('folderInput').click());
-document.getElementById('fileInput').addEventListener('change', (e) => {
-  handleFileInput(e.target.files);
+document.getElementById('fileInput').addEventListener('change', async (e) => {
+  const pickedFiles = Array.from(e.target.files || []);
   e.target.value = '';
+  if (pickedFiles.length > 0) {
+    await handleFileInput(pickedFiles);
+  }
 });
-document.getElementById('folderInput').addEventListener('change', (e) => {
-  handleFileInput(e.target.files);
+document.getElementById('folderInput').addEventListener('change', async (e) => {
+  const pickedFiles = Array.from(e.target.files || []);
   e.target.value = '';
+  if (pickedFiles.length > 0) {
+    await handleFileInput(pickedFiles);
+  }
 });
 
 function deleteSelected() {
@@ -2284,6 +2385,16 @@ document.getElementById('btnDownload').addEventListener('click', () => {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
   toast(`${groupName}.json (${(blob.size / 1024).toFixed(1)} KB) を出力しました`);
+});
+
+
+window.addEventListener('dragover', (e) => { e.preventDefault(); });
+window.addEventListener('drop', async (e) => {
+  e.preventDefault();
+  const dtFiles = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+  if (dtFiles.length > 0) {
+    await handleFileInput(dtFiles);
+  }
 });
 
 window.addEventListener('resize', requestRender);
