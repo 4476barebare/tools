@@ -431,6 +431,10 @@
             <button class="btn btn-ghost btn-sm" id="btnClearSel" disabled>選択解除</button>
             <button class="btn btn-amber btn-sm" id="btnDelOffscreen" disabled>✂️ 画面外削除</button>
           </div>
+          <div class="row-2" style="margin-top:6px;">
+            <button class="btn btn-green btn-sm" id="btnConnectNearest1" disabled>🔗 選択線を最短接続</button>
+            <button class="btn btn-blue btn-sm" id="btnSetXYFromSel1" disabled>📐 最短端点を交点セット</button>
+          </div>
           <div class="merge-tol-bar">
             <span class="merge-tol-label">自動結合距離:</span>
             <div class="tol-switch" id="mergeTolSwitch" role="radiogroup" aria-label="自動結合距離切替">
@@ -487,10 +491,15 @@
         </div>
 
         <div class="box">
-          <div class="box-title"><span>その他の手動編集</span></div>
-          <div class="row-2">
-            <button class="btn btn-ghost btn-sm" id="btnCloseSelected" disabled>⭕ 選択線を始点へ閉じる</button>
-            <button class="btn btn-red btn-sm" id="btnDelSel2" disabled>🗑️ 選択区間を削除</button>
+          <div class="box-title"><span>選択した線から自動接続・閉ループ編集</span></div>
+          <div class="row-2" style="margin-bottom:6px;">
+            <button class="btn btn-blue btn-sm" id="btnSetXYFromSel2" disabled>📐 選択線の最短端点をセット</button>
+            <button class="btn btn-green btn-sm" id="btnConnectNearest2" disabled>🔗 選択線を最短で直線接続</button>
+          </div>
+          <div class="row-3">
+            <button class="btn btn-ghost btn-sm" id="btnCloseSelected" disabled>⭕ 閉じる</button>
+            <button class="btn btn-amber btn-sm" id="btnOpenSelected" disabled>🔓 開く</button>
+            <button class="btn btn-red btn-sm" id="btnDelSel2" disabled>🗑️ 削除</button>
           </div>
         </div>
       </div>
@@ -595,7 +604,8 @@ function cloneSegments(arr) {
     coords: s.coords.map(p => [p[0], p[1]]),
     type: s.type,
     level: s.level,
-    source: s.source
+    source: s.source,
+    forceOpen: !!s.forceOpen
   }));
 }
 
@@ -640,7 +650,7 @@ function haversineMeters(lat1, lng1, lat2, lng2) {
 }
 
 function isSegmentClosed(seg) {
-  if (!seg || seg.coords.length < 4) return false;
+  if (!seg || seg.forceOpen || seg.coords.length < 4) return false;
   const a = seg.coords[0];
   const b = seg.coords[seg.coords.length - 1];
   return haversineMeters(a[0], a[1], b[0], b[1]) <= 2.0;
@@ -1414,7 +1424,8 @@ function applyXYConnection() {
       ...seg,
       id: segIdSeq++,
       coords: closedCoords,
-      type: '閉ループ済'
+      type: '閉ループ済',
+      forceOpen: false
     };
     resetEndpoints(false);
     refreshAll();
@@ -1441,7 +1452,8 @@ function applyXYConnection() {
     coords: mergedCoords,
     type: segA.type,
     level: segA.level,
-    source: segA.source
+    source: segA.source,
+    forceOpen: false
   };
 
   segments = segments.filter(s => s.id !== segA.id && s.id !== segB.id);
@@ -1451,6 +1463,203 @@ function applyXYConnection() {
   resetEndpoints(false);
   refreshAll();
   toast(`${chosen.name} で2区間を結合しました`);
+}
+
+
+/**
+ * 閉じた線（始点≒終点）を端点接続用に開く（末尾の重複点があれば除去）
+ */
+function ensureCoordsOpenForConnect(seg) {
+  const c = seg.coords.slice();
+  if (c.length >= 4) {
+    const d = haversineMeters(c[0][0], c[0][1], c[c.length - 1][0], c[c.length - 1][1]);
+    if (d <= 2.0) {
+      c.pop();
+    }
+  }
+  return c;
+}
+
+/**
+ * 2本のセグメント間で最も近い端点ペア（4通りの始点/終点組み合わせ）を検索する
+ */
+function findNearestEndpointPair(segA, segB) {
+  const cA = segA.coords;
+  const cB = segB.coords;
+  if (cA.length < 2 || cB.length < 2) return null;
+
+  const endsA = [
+    { isEnd: false, pt: cA[0] },
+    { isEnd: true,  pt: cA[cA.length - 1] }
+  ];
+  const endsB = [
+    { isEnd: false, pt: cB[0] },
+    { isEnd: true,  pt: cB[cB.length - 1] }
+  ];
+
+  let best = null;
+  for (const ea of endsA) {
+    for (const eb of endsB) {
+      const dist = haversineMeters(ea.pt[0], ea.pt[1], eb.pt[0], eb.pt[1]);
+      if (!best || dist < best.dist) {
+        best = {
+          dist,
+          aIsEnd: ea.isEnd,
+          bIsEnd: eb.isEnd,
+          epA: { segId: segA.id, isEnd: ea.isEnd, lat: ea.pt[0], lng: ea.pt[1] },
+          epB: { segId: segB.id, isEnd: eb.isEnd, lat: eb.pt[0], lng: eb.pt[1] }
+        };
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * 選択中の線（2本以上）を最も近い端点ペアから順に鎖状へ自動直線接続する
+ */
+function connectSelectedLinesNearest() {
+  const picked = segments.filter(s => selectedIds.has(s.id));
+  if (picked.length < 2) {
+    toast('接続する線を2本以上選択してください', true);
+    return;
+  }
+
+  saveUndo();
+
+  const pool = picked.map(s => ({
+    coords: isSegmentClosed(s) ? ensureCoordsOpenForConnect(s) : s.coords.slice(),
+    type: s.type,
+    level: s.level,
+    source: s.source
+  }));
+
+  let totalJoinCount = 0;
+  let maxGapMeters = 0;
+
+  while (pool.length > 1) {
+    let bestI = 0, bestJ = 1;
+    let bestPair = null;
+
+    for (let i = 0; i < pool.length; i++) {
+      for (let j = i + 1; j < pool.length; j++) {
+        const pair = findNearestEndpointPair(
+          { id: i, coords: pool[i].coords },
+          { id: j, coords: pool[j].coords }
+        );
+        if (pair && (!bestPair || pair.dist < bestPair.dist)) {
+          bestPair = pair;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+    }
+
+    if (!bestPair) break;
+
+    let seqA = pool[bestI].coords.slice();
+    let seqB = pool[bestJ].coords.slice();
+    if (!bestPair.aIsEnd) seqA.reverse();
+    if (bestPair.bIsEnd) seqB.reverse();
+
+    const joined = bestPair.dist <= 0.5 ? seqA.concat(seqB.slice(1)) : seqA.concat(seqB);
+    pool[bestI].coords = joined;
+    pool.splice(bestJ, 1);
+    totalJoinCount++;
+    if (bestPair.dist > maxGapMeters) maxGapMeters = bestPair.dist;
+  }
+
+  const mergedSeg = {
+    id: segIdSeq++,
+    coords: pool[0].coords,
+    type: pool[0].type,
+    level: pool[0].level,
+    source: pool[0].source,
+    forceOpen: false
+  };
+
+  segments = segments.filter(s => !selectedIds.has(s.id));
+  segments.push(mergedSeg);
+  selectedIds.clear();
+  selectedIds.add(mergedSeg.id);
+  resetEndpoints(false);
+  refreshAll();
+
+  const gapText = maxGapMeters >= 1000
+    ? `${(maxGapMeters / 1000).toFixed(2)}km`
+    : `${maxGapMeters.toFixed(1)}m`;
+  toast(`${picked.length}本の線を最短端点で接続しました（最大間隔 ${gapText}）`);
+}
+
+/**
+ * 選択中の1〜2本から最短端点ペアを自動検出し、X/Y交点接続の端点A・Bへセットする
+ */
+function setXYEndpointsFromSelected() {
+  const picked = segments.filter(s => selectedIds.has(s.id));
+  if (picked.length === 0 || picked.length > 2) {
+    toast('X/Y交点へセットする線を1本または2本選択してください', true);
+    return;
+  }
+
+  // 閉じた線が選ばれていた場合は開いて端点を有効化する
+  let reopened = false;
+  for (const seg of picked) {
+    if (isSegmentClosed(seg)) {
+      if (!reopened) saveUndo();
+      reopened = true;
+      seg.coords = ensureCoordsOpenForConnect(seg);
+      seg.forceOpen = true;
+    }
+  }
+
+  if (picked.length === 1) {
+    const seg = picked[0];
+    if (seg.coords.length < 2) return;
+    const pStart = seg.coords[0];
+    const pEnd = seg.coords[seg.coords.length - 1];
+    endpointA = { segId: seg.id, isEnd: false, lat: pStart[0], lng: pStart[1] };
+    endpointB = { segId: seg.id, isEnd: true,  lat: pEnd[0],   lng: pEnd[1] };
+    xyCandidateIndex = 0;
+    setTab('connect');
+    updateXYUI();
+    requestRender();
+    toast('選択線の両端をX/Y交点へセットしました。「交点切替」で確認してください');
+    return;
+  }
+
+  const pair = findNearestEndpointPair(picked[0], picked[1]);
+  if (!pair) {
+    toast('最短端点を検出できませんでした', true);
+    return;
+  }
+
+  endpointA = pair.epA;
+  endpointB = pair.epB;
+  xyCandidateIndex = 0;
+  setTab('connect');
+  updateXYUI();
+  requestRender();
+  const distText = pair.dist >= 1000 ? `${(pair.dist / 1000).toFixed(2)}km` : `${pair.dist.toFixed(1)}m`;
+  toast(`2本の最短端点(${distText})をX/Y交点へセットしました`);
+}
+
+/**
+ * 選択中の閉じた線（緑）を開いて、端点を再選択・接続できるようにする
+ */
+function openSelectedClosedSegments() {
+  const targets = segments.filter(s => selectedIds.has(s.id) && isSegmentClosed(s));
+  if (!targets.length) {
+    toast('選択中に閉じた線（緑）がありません', true);
+    return;
+  }
+  saveUndo();
+  for (const seg of targets) {
+    seg.coords = ensureCoordsOpenForConnect(seg);
+    seg.forceOpen = true;
+  }
+  resetEndpoints(false);
+  refreshAll();
+  toast(`${targets.length}区間の閉ループを解除し、端点を選択可能にしました`);
 }
 
 // ============================================================================
@@ -1883,10 +2092,10 @@ function handleMapTap(sx, sy) {
     }
   }
 
-  // 交点接続モード（またはタブ2開いている時）：端点をタップ選択
+  // 交点接続モード：端点をタップ選択（見つからなければタップした線の近い側の端点を自動取得）
   if (activeTool === 'connect') {
     let bestEp = null;
-    let bestPx = 28; // スマホ指タップ用28pxヒット半径
+    let bestPx = 34; // スマホ指タップ用34pxヒット半径
     for (const seg of segments) {
       if (isSegmentClosed(seg)) continue;
       const cands = [
@@ -1903,8 +2112,39 @@ function handleMapTap(sx, sy) {
       }
     }
 
+    // 端点が直接拾えない場合、線本体タップから「近い側の端点」を自動選択
     if (!bestEp) {
-      toast('近くの黄色い端点（●）をタップしてください', true);
+      let hitSeg = null;
+      let hitDist = 22;
+      for (const seg of segments) {
+        if (isSegmentClosed(seg)) continue;
+        for (let i = 1; i < seg.coords.length; i++) {
+          const p1 = latLngToScreen(seg.coords[i - 1][0], seg.coords[i - 1][1]);
+          const p2 = latLngToScreen(seg.coords[i][0], seg.coords[i][1]);
+          const dx = p2.x - p1.x, dy = p2.y - p1.y;
+          const lenSq = dx * dx + dy * dy;
+          let t = lenSq === 0 ? 0 : ((sx - p1.x) * dx + (sy - p1.y) * dy) / lenSq;
+          t = Math.max(0, Math.min(1, t));
+          const d = Math.hypot(sx - (p1.x + t * dx), sy - (p1.y + t * dy));
+          if (d < hitDist) {
+            hitDist = d;
+            hitSeg = seg;
+          }
+        }
+      }
+      if (hitSeg) {
+        const sp0 = latLngToScreen(hitSeg.coords[0][0], hitSeg.coords[0][1]);
+        const sp1 = latLngToScreen(hitSeg.coords[hitSeg.coords.length - 1][0], hitSeg.coords[hitSeg.coords.length - 1][1]);
+        const d0 = Math.hypot(sx - sp0.x, sy - sp0.y);
+        const d1 = Math.hypot(sx - sp1.x, sy - sp1.y);
+        const useEnd = d1 < d0;
+        const pt = useEnd ? hitSeg.coords[hitSeg.coords.length - 1] : hitSeg.coords[0];
+        bestEp = { segId: hitSeg.id, isEnd: useEnd, lat: pt[0], lng: pt[1] };
+      }
+    }
+
+    if (!bestEp) {
+      toast('開いた線または黄色い端点（●）をタップしてください（緑の閉線は「開く」で解除可）', true);
       return;
     }
 
@@ -2248,10 +2488,19 @@ function updateButtons() {
   document.getElementById('btnRedo').disabled = redoStack.length === 0;
 
   const hasSel = selectedIds.size > 0;
+  const hasMultiSel = selectedIds.size >= 2;
+  const hasOneOrTwoSel = selectedIds.size === 1 || selectedIds.size === 2;
+  const hasClosedSel = segments.some(s => selectedIds.has(s.id) && isSegmentClosed(s));
+
   document.getElementById('btnDelSel').disabled = !hasSel;
   document.getElementById('btnDelSel2').disabled = !hasSel;
   document.getElementById('btnClearSel').disabled = !hasSel;
   document.getElementById('btnCloseSelected').disabled = !hasSel;
+  document.getElementById('btnOpenSelected').disabled = !hasClosedSel;
+  document.getElementById('btnConnectNearest1').disabled = !hasMultiSel;
+  document.getElementById('btnConnectNearest2').disabled = !hasMultiSel;
+  document.getElementById('btnSetXYFromSel1').disabled = !hasOneOrTwoSel;
+  document.getElementById('btnSetXYFromSel2').disabled = !hasOneOrTwoSel;
 
   document.getElementById('btnDelOffscreen').disabled = !has;
   document.getElementById('btnAutoMergeNear').disabled = segments.length < 2;
@@ -2418,13 +2667,26 @@ document.getElementById('btnSwitchXY').addEventListener('click', () => {
 });
 document.getElementById('btnApplyConnect').addEventListener('click', applyXYConnection);
 
+document.getElementById('btnConnectNearest1').addEventListener('click', connectSelectedLinesNearest);
+document.getElementById('btnConnectNearest2').addEventListener('click', connectSelectedLinesNearest);
+document.getElementById('btnSetXYFromSel1').addEventListener('click', setXYEndpointsFromSelected);
+document.getElementById('btnSetXYFromSel2').addEventListener('click', setXYEndpointsFromSelected);
+document.getElementById('btnOpenSelected').addEventListener('click', openSelectedClosedSegments);
+
 document.getElementById('btnCloseSelected').addEventListener('click', () => {
   if (!selectedIds.size) return;
   saveUndo();
   let cnt = 0;
   for (const seg of segments) {
     if (selectedIds.has(seg.id) && !isSegmentClosed(seg) && seg.coords.length >= 3) {
-      seg.coords.push([seg.coords[0][0], seg.coords[0][1]]);
+      seg.forceOpen = false;
+      const d = haversineMeters(
+        seg.coords[0][0], seg.coords[0][1],
+        seg.coords[seg.coords.length - 1][0], seg.coords[seg.coords.length - 1][1]
+      );
+      if (d > 2.0) {
+        seg.coords.push([seg.coords[0][0], seg.coords[0][1]]);
+      }
       cnt++;
     }
   }
