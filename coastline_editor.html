@@ -214,7 +214,7 @@
     padding: 2px;
     gap: 2px;
     flex: 1;
-    max-width: 210px;
+    max-width: 245px;
   }
   .tol-opt {
     flex: 1;
@@ -419,7 +419,7 @@
         </div>
         <input type="file" id="fileInput" multiple style="display:none;">
         <input type="file" id="folderInput" webkitdirectory directory multiple style="display:none;">
-        <div id="loadStatusLog" style="font-size:10.5px; color:#94a3b8; background:#0f172a; border:1px solid #334155; border-radius:6px; padding:5px 8px; line-height:1.4;">待機中：ZIP・XML・JSONを選択してください</div>
+        <div id="loadStatusLog" style="font-size:10.5px; color:#94a3b8; background:#0f172a; border:1px solid #334155; border-radius:6px; padding:5px 8px; line-height:1.4;">待機中：ZIP・XML・JSON・作業JSONを選択（プレーン読込）</div>
 
         <div class="box">
           <div class="stat-line">
@@ -436,16 +436,29 @@
             <button class="btn btn-blue btn-sm" id="btnSetXYFromSel1" disabled>📐 最短端点を交点セット</button>
           </div>
           <div class="merge-tol-bar">
-            <span class="merge-tol-label">自動結合距離:</span>
-            <div class="tol-switch" id="mergeTolSwitch" role="radiogroup" aria-label="自動結合距離切替">
-              <button type="button" class="tol-opt active" data-tol="1.5">1.5m</button>
+            <span class="merge-tol-label">手動結合距離:</span>
+            <div class="tol-switch" id="mergeTolSwitch" role="radiogroup" aria-label="手動結合距離切替">
+              <button type="button" class="tol-opt active" data-tol="0.1">0.1m</button>
+              <button type="button" class="tol-opt" data-tol="1.5">1.5m</button>
               <button type="button" class="tol-opt" data-tol="3">3m</button>
               <button type="button" class="tol-opt" data-tol="4.5">4.5m</button>
             </div>
           </div>
           <div class="row-2" style="margin-top:6px;">
-            <button class="btn btn-blue btn-sm" id="btnAutoMergeNear" disabled>🔗 1.5m以内を結合</button>
+            <button class="btn btn-blue btn-sm" id="btnAutoMergeNear" disabled>🔗 0.1m以内を結合</button>
             <button class="btn btn-ghost btn-sm" id="btnClearAll" disabled>全データ消去</button>
+          </div>
+        </div>
+
+        <div class="box">
+          <div class="box-title">
+            <span>💾 途中データの保存・再開</span>
+            <span id="saveSlotInfo" style="color:#94a3b8;font-weight:400;font-size:10px;">端末内保存：なし</span>
+          </div>
+          <div class="row-3">
+            <button class="btn btn-green btn-sm" id="btnSaveLocal" disabled>💾 途中保存</button>
+            <button class="btn btn-blue btn-sm" id="btnLoadLocal" disabled>📂 続きを再開</button>
+            <button class="btn btn-ghost btn-sm" id="btnExportProject" disabled>📄 作業JSON保存</button>
           </div>
         </div>
 
@@ -565,7 +578,7 @@ let segIdSeq = 1;
 let activeTool = 'select'; // 'select' | 'box' | 'connect' | 'split' | 'instant'
 let activeTab = 'load';    // 'load' | 'connect' | 'preview'
 let tileMode = 'blank';    // 'blank' | 'pale' | 'photo' | 'grid'
-let autoMergeTol = 1.5;    // 1.5 | 3 | 4.5 (m)
+let autoMergeTol = 0.1;    // 0.1 | 1.5 | 3 | 4.5 (m)
 let showSeaMaskPreview = true;
 
 // 端点接続＆X/Y交点検索ステート
@@ -1099,7 +1112,7 @@ async function processBufferRecursive(buffer, fileName, stats, depth = 0) {
 
   // JSON / GeoJSON 判定（拡張子または先頭内容）
   if (lower.endsWith('.json') || lower.endsWith('.geojson') || head.startsWith('[') || head.startsWith('{')) {
-    const cnt = parseJsonFile(text, base);
+    const cnt = parseJsonFile(text, base, stats);
     if (cnt > 0) {
       stats.files++;
       stats.segs += cnt;
@@ -1190,9 +1203,15 @@ function parsePosList(raw) {
   return out;
 }
 
-function parseJsonFile(jsonText, fileName) {
+function parseJsonFile(jsonText, fileName, stats) {
   try {
     const data = JSON.parse(jsonText);
+    // 作業中プロジェクトJSON（途中データ保存ファイル）の完全復元
+    if (data && data.format === 'coastline_editor_project_v1' && Array.isArray(data.segments)) {
+      const okCount = applyProjectPayload(data, false);
+      if (stats) stats.restoredProject = true;
+      return okCount;
+    }
     let added = 0;
     const pushRing = (rawCoords, segType) => {
       const coords = rawCoords.map(c => [Number(c[1]), Number(c[0])]).filter(c => Number.isFinite(c[0]) && Number.isFinite(c[1]));
@@ -1247,7 +1266,7 @@ async function handleFileInput(files) {
   const fileArr = Array.from(files || []);
   if (!fileArr.length) return;
   saveUndo();
-  const stats = { files: 0, segs: 0, zips: 0, errors: [] };
+  const stats = { files: 0, segs: 0, zips: 0, errors: [], restoredProject: false };
   setLoadStatus(`展開・解析中... (${fileArr.length}件)`);
   toast(`読込中... (${fileArr.length}件)`);
   await new Promise(r => setTimeout(r, 15));
@@ -1264,13 +1283,18 @@ async function handleFileInput(files) {
   }
 
   if (stats.segs > 0) {
-    setLoadStatus(`近接端点(${autoMergeTol}m以内)を自動結合中... (${stats.segs}区間)`);
-    await new Promise(r => setTimeout(r, 10));
-    autoMergeNearEndpoints(autoMergeTol, true);
-    refreshAll(true);
-    const okMsg = `読込完了：${stats.files}ファイル（ZIP:${stats.zips}）→ 現在 ${segments.length}区間`;
-    setLoadStatus(okMsg, false);
-    toast(okMsg);
+    // プレーン読込：ロード時は自動結合せず元データの切れ端・端点をそのまま表示
+    if (stats.restoredProject) {
+      refreshAll(false);
+      const okMsg = `作業データを復元しました（${segments.length}区間）`;
+      setLoadStatus(okMsg, false);
+      toast(okMsg);
+    } else {
+      refreshAll(true);
+      const okMsg = `プレーン読込完了：${stats.files}ファイル（ZIP:${stats.zips}）→ 現在 ${segments.length}区間`;
+      setLoadStatus(okMsg, false);
+      toast(okMsg);
+    }
   } else {
     undoStack.pop();
     updateButtons();
@@ -1283,49 +1307,117 @@ async function handleFileInput(files) {
 // ============================================================================
 // 5. 近接端点結合 & 手動X/Y延長交点検索・切替
 // ============================================================================
-function autoMergeNearEndpoints(tolMeters = 1.5, skipUndo = false) {
+function autoMergeNearEndpoints(tolMeters = 0.1, skipUndo = false) {
   if (segments.length < 2) return;
   if (!skipUndo) saveUndo();
   const before = segments.length;
-  const working = segments.map(s => ({ ...s, coords: s.coords.slice(), used: false }));
+  const working = segments.map(s => ({
+    ...s,
+    coords: s.coords.slice(),
+    used: false
+  }));
 
+  let protectedJunctionCount = 0;
+
+  // 反復ごとに「開いた全端点」の近接グラフを組み、3本以上が集まる分岐点（degree >= 3）を保護したうえで1対1のみ安全結合
   let changed = true;
-  while (changed) {
+  let guardIter = 0;
+  while (changed && guardIter < 500) {
     changed = false;
+    guardIter++;
+
+    // 開いているセグメントの端点を収集
+    const eps = [];
     for (let i = 0; i < working.length; i++) {
-      if (working[i].used || isSegmentClosed(working[i])) continue;
-      const cA = working[i].coords;
-      const endsA = [
-        { isEnd: false, pt: cA[0] },
-        { isEnd: true,  pt: cA[cA.length - 1] }
-      ];
-      let best = null, bestD = tolMeters + 0.001;
-      for (let j = i + 1; j < working.length; j++) {
-        if (working[j].used || isSegmentClosed(working[j])) continue;
-        const cB = working[j].coords;
-        const endsB = [
-          { isEnd: false, pt: cB[0] },
-          { isEnd: true,  pt: cB[cB.length - 1] }
-        ];
-        for (const ea of endsA) {
-          for (const eb of endsB) {
-            const d = haversineMeters(ea.pt[0], ea.pt[1], eb.pt[0], eb.pt[1]);
-            if (d <= tolMeters && d < bestD) {
-              bestD = d;
-              best = { aEnd: ea.isEnd, j, bEnd: eb.isEnd };
+      const w = working[i];
+      if (w.used || isSegmentClosed(w) || w.coords.length < 2) continue;
+      eps.push({ wIdx: i, isEnd: false, lat: w.coords[0][0], lng: w.coords[0][1] });
+      eps.push({ wIdx: i, isEnd: true,  lat: w.coords[w.coords.length - 1][0], lng: w.coords[w.coords.length - 1][1] });
+    }
+    if (eps.length < 2) break;
+
+    // 空間バケット（約0.0005度≒55m）で近接端点を高速検索
+    const cellDeg = Math.max(0.0005, (tolMeters * 2) / 111000);
+    const grid = new Map();
+    for (let k = 0; k < eps.length; k++) {
+      const gx = Math.floor(eps[k].lng / cellDeg);
+      const gy = Math.floor(eps[k].lat / cellDeg);
+      const key = `${gx},${gy}`;
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(k);
+    }
+
+    // 各端点ごとに tolMeters 以内にある他セグメント端点を列挙
+    const neighbors = eps.map(() => []);
+    for (let k = 0; k < eps.length; k++) {
+      const ep = eps[k];
+      const gx = Math.floor(ep.lng / cellDeg);
+      const gy = Math.floor(ep.lat / cellDeg);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const bucket = grid.get(`${gx + dx},${gy + dy}`);
+          if (!bucket) continue;
+          for (const m of bucket) {
+            if (m === k) continue;
+            if (eps[m].wIdx === ep.wIdx) continue; // 同一セグメントの反対端は除外（自己閉合は手動操作に委ねる）
+            const d = haversineMeters(ep.lat, ep.lng, eps[m].lat, eps[m].lng);
+            if (d <= tolMeters) {
+              neighbors[k].push({ epIdx: m, dist: d });
             }
           }
         }
       }
-      if (best) {
-        let sA = working[i].coords.slice();
-        let sB = working[best.j].coords.slice();
-        if (!best.aEnd) sA.reverse();
-        if (best.bEnd) sB.reverse();
-        working[i].coords = sA.concat(sB.slice(1));
-        working[best.j].used = true;
-        changed = true;
+      neighbors[k].sort((a, b) => a.dist - b.dist);
+    }
+
+    // 分岐点判定：自身を含め3本以上の端点が集まっている箇所（他セグメント近接が2本以上）をマーク
+    const isJunction = new Uint8Array(eps.length);
+    for (let k = 0; k < eps.length; k++) {
+      if (neighbors[k].length >= 2) {
+        isJunction[k] = 1;
+        for (const nb of neighbors[k]) isJunction[nb.epIdx] = 1;
       }
+    }
+
+    if (guardIter === 1) {
+      let juncEps = 0;
+      for (let k = 0; k < isJunction.length; k++) if (isJunction[k]) juncEps++;
+      protectedJunctionCount = Math.round(juncEps / 3);
+    }
+
+    // 1対1で相互に最寄り相手かつ非分岐点であるペアを距離の近い順に結合
+    const pairs = [];
+    for (let k = 0; k < eps.length; k++) {
+      if (isJunction[k] || neighbors[k].length !== 1) continue;
+      const nb = neighbors[k][0];
+      const m = nb.epIdx;
+      if (m <= k) continue;
+      if (isJunction[m] || neighbors[m].length !== 1) continue;
+      if (neighbors[m][0].epIdx !== k) continue;
+      pairs.push({ a: eps[k], b: eps[m], dist: nb.dist });
+    }
+
+    if (!pairs.length) break;
+    pairs.sort((p1, p2) => p1.dist - p2.dist);
+
+    const touchedW = new Set();
+    for (const pair of pairs) {
+      const iA = pair.a.wIdx;
+      const iB = pair.b.wIdx;
+      if (iA === iB || touchedW.has(iA) || touchedW.has(iB)) continue;
+      if (working[iA].used || working[iB].used) continue;
+
+      let sA = working[iA].coords.slice();
+      let sB = working[iB].coords.slice();
+      if (!pair.a.isEnd) sA.reverse();
+      if (pair.b.isEnd) sB.reverse();
+
+      working[iA].coords = pair.dist <= 0.15 ? sA.concat(sB.slice(1)) : sA.concat(sB);
+      working[iA].forceOpen = false;
+      working[iB].used = true;
+      touchedW.add(iA);
+      touchedW.add(iB);
+      changed = true;
     }
   }
 
@@ -1334,12 +1426,14 @@ function autoMergeNearEndpoints(tolMeters = 1.5, skipUndo = false) {
     coords: w.coords,
     type: w.type,
     level: w.level,
-    source: w.source
+    source: w.source,
+    forceOpen: !!w.forceOpen
   }));
   selectedIds.clear();
   if (!skipUndo) {
     refreshAll();
-    toast(`${before}区間 → ${segments.length}区間に結合しました`);
+    const juncMsg = protectedJunctionCount > 0 ? `（分岐点 ${protectedJunctionCount}箇所は保護）` : '';
+    toast(`${tolMeters}m結合：${before}区間 → ${segments.length}区間${juncMsg}`);
   }
 }
 
@@ -1660,6 +1754,244 @@ function openSelectedClosedSegments() {
   resetEndpoints(false);
   refreshAll();
   toast(`${targets.length}区間の閉ループを解除し、端点を選択可能にしました`);
+}
+
+
+// ============================================================================
+// 5.5 途中データの保存・再開（端末内 IndexedDB ＋ 作業JSONファイル）
+// ============================================================================
+const PROJECT_DB_NAME = 'CoastlineEditorMobileDB';
+const PROJECT_STORE_NAME = 'projects';
+const PROJECT_SLOT_KEY = 'autosave_main';
+const LS_FALLBACK_KEY = 'coastline_editor_mobile_save_v1';
+
+function buildProjectPayload() {
+  return {
+    format: 'coastline_editor_project_v1',
+    savedAt: new Date().toISOString(),
+    mapState: {
+      centerLat: mapState.centerLat,
+      centerLng: mapState.centerLng,
+      zoom: mapState.zoom
+    },
+    settings: {
+      autoMergeTol,
+      tileMode,
+      showSeaMaskPreview,
+      simplify: document.getElementById('rngSimplify').value,
+      minLen: document.getElementById('rngMinLen').value,
+      exportFormat: document.getElementById('selExportFormat').value,
+      groupName: document.getElementById('inpGroupName').value
+    },
+    segments: segments.map(s => ({
+      coords: s.coords,
+      type: s.type || '海岸線',
+      level: s.level || '2500',
+      source: s.source || '',
+      forceOpen: !!s.forceOpen
+    }))
+  };
+}
+
+function applyProjectPayload(payload, pushHistory = true) {
+  if (!payload || !Array.isArray(payload.segments)) return 0;
+  if (pushHistory && segments.length > 0) saveUndo();
+
+  const restored = [];
+  for (const s of payload.segments) {
+    if (!s || !Array.isArray(s.coords) || s.coords.length < 2) continue;
+    const cleanCoords = s.coords
+      .map(c => [Number(c[0]), Number(c[1])])
+      .filter(c => Number.isFinite(c[0]) && Number.isFinite(c[1]));
+    if (cleanCoords.length >= 2) {
+      restored.push({
+        id: segIdSeq++,
+        coords: cleanCoords,
+        type: s.type || '海岸線',
+        level: s.level || '2500',
+        source: s.source || 'saved_project',
+        forceOpen: !!s.forceOpen
+      });
+    }
+  }
+  segments = restored;
+  selectedIds.clear();
+  resetEndpoints(false);
+
+  if (payload.mapState) {
+    if (Number.isFinite(payload.mapState.centerLat)) mapState.centerLat = payload.mapState.centerLat;
+    if (Number.isFinite(payload.mapState.centerLng)) mapState.centerLng = payload.mapState.centerLng;
+    if (Number.isFinite(payload.mapState.zoom)) mapState.zoom = payload.mapState.zoom;
+  }
+  if (payload.settings) {
+    const st = payload.settings;
+    if (st.autoMergeTol != null) setAutoMergeTol(st.autoMergeTol);
+    if (st.tileMode && ['blank', 'pale', 'photo', 'grid'].includes(st.tileMode)) {
+      tileMode = st.tileMode;
+      const btnT = document.getElementById('btnTileToggle');
+      if (btnT) {
+        btnT.textContent = tileMode === 'blank' ? '🗺️白地図'
+          : tileMode === 'pale' ? '🗺️淡色'
+          : tileMode === 'photo' ? '🛰️写真' : '🌐線のみ';
+      }
+    }
+    if (typeof st.showSeaMaskPreview === 'boolean') {
+      showSeaMaskPreview = st.showSeaMaskPreview;
+      const btnS = document.getElementById('btnToggleSeaPreview');
+      if (btnS) {
+        btnS.textContent = showSeaMaskPreview ? '海面透過: ON' : '海面透過: OFF';
+        btnS.className = 'btn btn-sm ' + (showSeaMaskPreview ? 'btn-green' : 'btn-ghost');
+      }
+    }
+    if (st.simplify != null) {
+      document.getElementById('rngSimplify').value = st.simplify;
+      document.getElementById('lblSimplify').textContent = `${st.simplify} m`;
+    }
+    if (st.minLen != null) {
+      document.getElementById('rngMinLen').value = st.minLen;
+      document.getElementById('lblMinLen').textContent = `${st.minLen} m`;
+    }
+    if (st.exportFormat) document.getElementById('selExportFormat').value = st.exportFormat;
+    if (st.groupName) document.getElementById('inpGroupName').value = st.groupName;
+  }
+  return restored.length;
+}
+
+function openProjectDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('IndexedDB unavailable'));
+      return;
+    }
+    const req = indexedDB.open(PROJECT_DB_NAME, 1);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(PROJECT_STORE_NAME)) {
+        db.createObjectStore(PROJECT_STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('IndexedDB open error'));
+  });
+}
+
+async function writeProjectToStorage(payload) {
+  try {
+    const db = await openProjectDB();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(PROJECT_STORE_NAME, 'readwrite');
+      tx.objectStore(PROJECT_STORE_NAME).put(payload, PROJECT_SLOT_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+    return 'IndexedDB';
+  } catch (e) {
+    // IndexedDB がブロックされる環境では localStorage にフォールバック
+    localStorage.setItem(LS_FALLBACK_KEY, JSON.stringify(payload));
+    return 'localStorage';
+  }
+}
+
+async function readProjectFromStorage() {
+  try {
+    const db = await openProjectDB();
+    const rec = await new Promise((resolve, reject) => {
+      const tx = db.transaction(PROJECT_STORE_NAME, 'readonly');
+      const r = tx.objectStore(PROJECT_STORE_NAME).get(PROJECT_SLOT_KEY);
+      r.onsuccess = () => resolve(r.result || null);
+      r.onerror = () => reject(r.error);
+    });
+    db.close();
+    if (rec) return rec;
+  } catch (e) {
+    // フォールバックへ
+  }
+  try {
+    const raw = localStorage.getItem(LS_FALLBACK_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function formatSavedTime(iso) {
+  try {
+    const d = new Date(iso);
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${mm}/${dd} ${hh}:${mi}`;
+  } catch (e) {
+    return '保存済';
+  }
+}
+
+async function refreshSavedSlotInfo() {
+  const infoEl = document.getElementById('saveSlotInfo');
+  const btnLoad = document.getElementById('btnLoadLocal');
+  const rec = await readProjectFromStorage();
+  if (rec && Array.isArray(rec.segments) && rec.segments.length > 0) {
+    infoEl.textContent = `保存済：${formatSavedTime(rec.savedAt)}（${rec.segments.length}区間）`;
+    infoEl.style.color = '#34d399';
+    btnLoad.disabled = false;
+  } else {
+    infoEl.textContent = '端末内保存：なし';
+    infoEl.style.color = '#94a3b8';
+    btnLoad.disabled = true;
+  }
+}
+
+async function saveProjectLocal() {
+  if (!segments.length) {
+    toast('保存するデータがありません', true);
+    return;
+  }
+  try {
+    const payload = buildProjectPayload();
+    const backend = await writeProjectToStorage(payload);
+    await refreshSavedSlotInfo();
+    const msg = `途中保存しました（${segments.length}区間 / ${backend}）`;
+    setLoadStatus(msg, false);
+    toast(msg);
+  } catch (err) {
+    console.error('途中保存エラー:', err);
+    toast('端末保存に失敗しました。「作業JSON保存」をご利用ください', true);
+  }
+}
+
+async function loadProjectLocal() {
+  const rec = await readProjectFromStorage();
+  if (!rec || !Array.isArray(rec.segments) || !rec.segments.length) {
+    toast('保存されている途中データがありません', true);
+    return;
+  }
+  const cnt = applyProjectPayload(rec, true);
+  refreshAll(false);
+  const msg = `途中データを再開しました（${cnt}区間 / ${formatSavedTime(rec.savedAt)}保存分）`;
+  setLoadStatus(msg, false);
+  toast(msg);
+}
+
+function exportProjectJsonFile() {
+  if (!segments.length) {
+    toast('保存するデータがありません', true);
+    return;
+  }
+  const payload = buildProjectPayload();
+  const groupName = (document.getElementById('inpGroupName').value || 'coastline_0m').trim();
+  const jsonStr = JSON.stringify(payload);
+  const blob = new Blob([jsonStr], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${groupName}_work.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast(`作業ファイル ${groupName}_work.json (${(blob.size / 1024).toFixed(1)} KB) を保存しました`);
 }
 
 // ============================================================================
@@ -2505,6 +2837,8 @@ function updateButtons() {
   document.getElementById('btnDelOffscreen').disabled = !has;
   document.getElementById('btnAutoMergeNear').disabled = segments.length < 2;
   document.getElementById('btnClearAll').disabled = !has;
+  document.getElementById('btnSaveLocal').disabled = !has;
+  document.getElementById('btnExportProject').disabled = !has;
 
   const recs = getExportRecords();
   const totalPts = recs.reduce((a, r) => a + r.ptsCount, 0);
@@ -2624,7 +2958,7 @@ document.getElementById('btnDelOffscreen').addEventListener('click', () => {
 });
 
 function setAutoMergeTol(nextTol) {
-  autoMergeTol = Number(nextTol) || 1.5;
+  autoMergeTol = Number(nextTol) || 0.1;
   const sw = document.getElementById('mergeTolSwitch');
   if (sw) {
     sw.querySelectorAll('.tol-opt').forEach(btn => {
@@ -2744,8 +3078,13 @@ window.addEventListener('drop', async (e) => {
   }
 });
 
+document.getElementById('btnSaveLocal').addEventListener('click', saveProjectLocal);
+document.getElementById('btnLoadLocal').addEventListener('click', loadProjectLocal);
+document.getElementById('btnExportProject').addEventListener('click', exportProjectJsonFile);
+
 window.addEventListener('resize', requestRender);
 refreshAll();
+refreshSavedSlotInfo();
 </script>
 </body>
 </html>
