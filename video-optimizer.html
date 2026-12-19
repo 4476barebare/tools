@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>記事用ショート動画 変換ツール（900×506 H.264 &amp; サムネWebP）</title>
+<meta name="description" content="記事埋め込み用ショート動画を900×506・H.264軽量MP4（無音・faststart）へ変換し、指定フレームのサムネイルWebPを同時生成するブラウザ完結ツール。">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js" defer></script>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #273549;
+    --border: #334155;
+    --text: #f1f5f9;
+    --text-muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --accent: #10b981;
+    --accent-hover: #059669;
+    --warn: #f59e0b;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.55;
+    padding-bottom: 48px;
+  }
+  header {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 16px;
+  }
+  .header-inner {
+    max-width: 760px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  h1 {
+    font-size: 17px;
+    margin: 0;
+    font-weight: 700;
+  }
+  .subtitle {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 2px 0 0;
+  }
+  .engine-status {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--warn);
+  }
+  .dot.ready { background: var(--accent); }
+
+  main {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+  .card-title {
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0 0 12px;
+    color: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .step-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(59, 130, 246, 0.18);
+    color: #60a5fa;
+    border: 1px solid rgba(59, 130, 246, 0.35);
+  }
+
+  .dropzone {
+    border: 2px dashed #475569;
+    border-radius: var(--radius);
+    padding: 28px 16px;
+    text-align: center;
+    background: rgba(15, 23, 42, 0.45);
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--primary);
+    background: rgba(59, 130, 246, 0.1);
+  }
+  .dropzone-icon { font-size: 30px; margin-bottom: 6px; }
+  .dropzone-main { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  .dropzone-sub { font-size: 12px; color: var(--text-muted); }
+
+  .spec-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .spec-chip {
+    font-size: 11px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: #cbd5e1;
+  }
+  .spec-chip strong { color: #60a5fa; }
+
+  .hidden { display: none !important; }
+
+  .video-box {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #020617;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .video-box video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .seek-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .seek-row input[type="range"] {
+    flex: 1;
+    accent-color: var(--primary);
+    cursor: pointer;
+  }
+  .time-badge {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 3px 8px;
+    border-radius: 6px;
+    color: #93c5fd;
+    white-space: nowrap;
+  }
+
+  .nudge-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .nudge-group {
+    display: flex;
+    gap: 6px;
+  }
+
+  .thumb-preview-row {
+    display: grid;
+    grid-template-columns: 160px 1fr;
+    gap: 12px;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+  }
+  @media (max-width: 520px) {
+    .thumb-preview-row { grid-template-columns: 1fr; }
+  }
+  .thumb-preview-img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #020617;
+    display: block;
+  }
+  .thumb-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .thumb-meta strong { color: #34d399; }
+
+  .name-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .name-row label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    white-space: nowrap;
+  }
+  .name-row input[type="text"] {
+    flex: 1;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+  .btn-accent { background: var(--accent); color: #fff; }
+  .btn-accent:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-ghost {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover:not(:disabled) { background: #334155; }
+  .btn-sm { padding: 6px 10px; font-size: 12px; }
+  .btn-lg { width: 100%; padding: 13px 16px; font-size: 15px; }
+
+  .progress-wrap {
+    margin-top: 12px;
+  }
+  .progress-track {
+    width: 100%;
+    height: 10px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #3b82f6, #10b981);
+    transition: width 0.2s ease;
+  }
+  .progress-text {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 6px;
+  }
+
+  .result-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .stat-pill {
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 5px 10px;
+    border-radius: 999px;
+  }
+  .stat-pill strong { color: #34d399; }
+
+  .dl-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 560px) {
+    .dl-row { grid-template-columns: 1fr; }
+  }
+
+  .code-box {
+    background: #020617;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    word-break: break-all;
+    margin: 0 0 8px;
+  }
+  .error-box {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fecaca;
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div>
+      <h1>記事用ショート動画 変換ツール</h1>
+      <p class="subtitle">おすすめ設定（900×506 / H.264 / 無音 / サムネWebP）専用・ブラウザ完結</p>
+    </div>
+    <div class="engine-status">
+      <span class="dot" id="engineDot"></span>
+      <span id="engineText">変換エンジン待機中</span>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Step 1: Video Input -->
+  <section class="card">
+    <h2 class="card-title">
+      <span>1. 動画を選択</span>
+      <span class="step-badge">おすすめ設定固定</span>
+    </h2>
+    <div class="dropzone" id="dropzone">
+      <div class="dropzone-icon">🎬</div>
+      <div class="dropzone-main">タップして動画を選択（またはドラッグ＆ドロップ）</div>
+      <div class="dropzone-sub">MP4 / MOV / WebM 対応・サーバー送信なし</div>
+      <input type="file" id="fileInput" accept="video/*" hidden>
+    </div>
+    <div class="spec-bar">
+      <span class="spec-chip">解像度: <strong>900×506 (16:9)</strong></span>
+      <span class="spec-chip">形式: <strong>H.264 (MP4)</strong></span>
+      <span class="spec-chip">画質/FPS: <strong>CRF 29 / 24fps</strong></span>
+      <span class="spec-chip">最適化: <strong>無音 + faststart</strong></span>
+      <span class="spec-chip">サムネ: <strong>900×506 WebP</strong></span>
+    </div>
+  </section>
+
+  <!-- Step 2: Thumbnail Frame Picker & Convert -->
+  <section class="card hidden" id="workSection">
+    <h2 class="card-title">
+      <span>2. サムネイルの瞬間を指定して変換</span>
+      <span class="time-badge" id="srcInfoBadge">-</span>
+    </h2>
+
+    <div class="video-box">
+      <video id="srcVideo" playsinline muted preload="auto"></video>
+    </div>
+
+    <div class="seek-row">
+      <button type="button" class="btn btn-ghost btn-sm" id="playPauseBtn">▶ 再生</button>
+      <input type="range" id="seekRange" min="0" max="10" step="0.01" value="0">
+      <span class="time-badge" id="timeLabel">0.00s</span>
+    </div>
+
+    <div class="nudge-row">
+      <div class="nudge-group">
+        <button type="button" class="btn btn-ghost btn-sm" data-nudge="-0.5">-0.5秒</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-nudge="-0.1">-0.1秒</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-nudge="0.1">+0.1秒</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-nudge="0.5">+0.5秒</button>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" id="captureThumbBtn">📸 この瞬間をサムネに設定</button>
+    </div>
+
+    <div class="thumb-preview-row" style="margin-bottom:14px;">
+      <img id="thumbImg" class="thumb-preview-img" alt="サムネイルプレビュー">
+      <div class="thumb-meta">
+        <div style="font-weight:700;color:#e2e8f0;margin-bottom:4px;">サムネイル（poster用 WebP）</div>
+        <div id="thumbMetaText">シークバーで好きな場面を選んで「この瞬間をサムネに設定」を押してください。</div>
+      </div>
+    </div>
+
+    <div class="name-row">
+      <label for="baseNameInput">出力ファイル名</label>
+      <input type="text" id="baseNameInput" placeholder="例: jig_fall_compare">
+    </div>
+
+    <button type="button" class="btn btn-accent btn-lg" id="convertBtn">
+      ⚡ おすすめ設定でH.264軽量化を実行
+    </button>
+
+    <div class="progress-wrap hidden" id="progressWrap">
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-text">
+        <span id="progressMsg">準備中...</span>
+        <span id="progressPct">0%</span>
+      </div>
+    </div>
+
+    <div class="error-box hidden" id="errorBox"></div>
+  </section>
+
+  <!-- Step 3: Result & Download -->
+  <section class="card hidden" id="resultSection">
+    <h2 class="card-title">
+      <span>3. 変換完了・保存</span>
+      <span class="step-badge">GIF風自動ループ確認</span>
+    </h2>
+
+    <div class="result-stats">
+      <span class="stat-pill">MP4容量: <span id="resBefore">-</span> → <strong id="resAfter">-</strong> (<strong id="resSaved">-</strong>)</span>
+      <span class="stat-pill">サムネWebP: <strong id="resThumbSize">-</strong></span>
+    </div>
+
+    <div class="video-box">
+      <video id="outVideo" autoplay loop muted playsinline></video>
+    </div>
+
+    <div class="dl-row">
+      <button type="button" class="btn btn-accent" id="dlZipBtn">📦 ZIPで一括保存</button>
+      <button type="button" class="btn btn-primary" id="dlMp4Btn">⬇ MP4のみ保存</button>
+      <button type="button" class="btn btn-ghost" id="dlThumbBtn">⬇ サムネWebP保存</button>
+    </div>
+
+    <div style="font-size:12px;font-weight:700;color:#cbd5e1;margin-bottom:6px;">記事貼り付け用HTMLタグ（GIF風ループ・poster付き）</div>
+    <pre class="code-box" id="embedCodeBox"></pre>
+    <button type="button" class="btn btn-ghost btn-sm" id="copyCodeBtn">📋 HTMLタグをコピー</button>
+  </section>
+</main>
+
+<script>
+(() => {
+  const TARGET_W = 900;
+  const TARGET_H = 506;
+  const TARGET_FPS = 24;
+  const TARGET_CRF = '29';
+  const THUMB_QUALITY = 0.80;
+
+  let ffmpegInstance = null;
+  let ffmpegLoaded = false;
+
+  let srcFile = null;
+  let srcUrl = null;
+  let thumbBlob = null;
+  let thumbUrl = null;
+  let thumbTimeSec = 0;
+  let outMp4Blob = null;
+  let outMp4Url = null;
+
+  // DOM
+  const engineDot = document.getElementById('engineDot');
+  const engineText = document.getElementById('engineText');
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const workSection = document.getElementById('workSection');
+  const resultSection = document.getElementById('resultSection');
+  const srcInfoBadge = document.getElementById('srcInfoBadge');
+  const srcVideo = document.getElementById('srcVideo');
+  const playPauseBtn = document.getElementById('playPauseBtn');
+  const seekRange = document.getElementById('seekRange');
+  const timeLabel = document.getElementById('timeLabel');
+  const captureThumbBtn = document.getElementById('captureThumbBtn');
+  const thumbImg = document.getElementById('thumbImg');
+  const thumbMetaText = document.getElementById('thumbMetaText');
+  const baseNameInput = document.getElementById('baseNameInput');
+  const convertBtn = document.getElementById('convertBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressFill = document.getElementById('progressFill');
+  const progressMsg = document.getElementById('progressMsg');
+  const progressPct = document.getElementById('progressPct');
+  const errorBox = document.getElementById('errorBox');
+  const outVideo = document.getElementById('outVideo');
+  const resBefore = document.getElementById('resBefore');
+  const resAfter = document.getElementById('resAfter');
+  const resSaved = document.getElementById('resSaved');
+  const resThumbSize = document.getElementById('resThumbSize');
+  const dlZipBtn = document.getElementById('dlZipBtn');
+  const dlMp4Btn = document.getElementById('dlMp4Btn');
+  const dlThumbBtn = document.getElementById('dlThumbBtn');
+  const embedCodeBox = document.getElementById('embedCodeBox');
+  const copyCodeBtn = document.getElementById('copyCodeBtn');
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+  }
+
+  function sanitizeBaseName(name) {
+    return (name || '').trim().replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'short_video';
+  }
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.classList.remove('hidden');
+  }
+
+  function clearError() {
+    errorBox.textContent = '';
+    errorBox.classList.add('hidden');
+  }
+
+  function setProgress(pct, msg) {
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    progressFill.style.width = p + '%';
+    progressPct.textContent = p + '%';
+    if (msg) progressMsg.textContent = msg;
+  }
+
+  async function toBlobURL(url, mimeType) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('CDN取得エラー: ' + res.status);
+    const buf = await res.arrayBuffer();
+    return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+  }
+
+  async function ensureFFmpegLoaded() {
+    if (ffmpegLoaded && ffmpegInstance) return ffmpegInstance;
+    if (!window.FFmpegWASM || !window.FFmpegWASM.FFmpeg) {
+      throw new Error('FFmpegライブラリの読み込みに失敗しました。ページを再読み込みしてください。');
+    }
+
+    engineText.textContent = 'エンジン読込中(初回約30MB)...';
+    setProgress(8, '変換エンジン（FFmpeg.wasm）を読み込み中...初回のみ数秒〜十数秒かかります');
+
+    const ffmpeg = new window.FFmpegWASM.FFmpeg();
+    ffmpeg.on('progress', ({ progress }) => {
+      if (typeof progress === 'number' && !isNaN(progress)) {
+        const clamped = Math.max(0, Math.min(1, progress));
+        setProgress(20 + clamped * 75, 'H.264軽量MP4へエンコード中...');
+      }
+    });
+
+    const cdns = [
+      {
+        worker: 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
+        core: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+        wasm: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
+      },
+      {
+        worker: 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
+        core: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+        wasm: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
+      }
+    ];
+
+    let lastErr = null;
+    for (const cdn of cdns) {
+      try {
+        // GitHub PagesのCross-Origin Worker制約を回避するためBlobラッパー経由で起動
+        const workerBlob = new Blob([`importScripts("${cdn.worker}");`], { type: 'text/javascript' });
+        const classWorkerURL = URL.createObjectURL(workerBlob);
+        const coreURL = await toBlobURL(cdn.core, 'text/javascript');
+        const wasmURL = await toBlobURL(cdn.wasm, 'application/wasm');
+        await ffmpeg.load({ classWorkerURL, coreURL, wasmURL });
+        ffmpegInstance = ffmpeg;
+        ffmpegLoaded = true;
+        engineDot.classList.add('ready');
+        engineText.textContent = 'H.264 エンジン準備完了';
+        return ffmpegInstance;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('FFmpeg.wasmの初期化に失敗しました。');
+  }
+
+  // サムネイルを900x506（中央Cover）でWebP切り出し
+  async function captureThumbnailAtCurrentFrame() {
+    if (!srcVideo.videoWidth || !srcVideo.videoHeight) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = TARGET_W;
+    canvas.height = TARGET_H;
+    const ctx = canvas.getContext('2d');
+
+    const vw = srcVideo.videoWidth;
+    const vh = srcVideo.videoHeight;
+    const scale = Math.max(TARGET_W / vw, TARGET_H / vh);
+    const drawW = vw * scale;
+    const drawH = vh * scale;
+    const dx = (TARGET_W - drawW) / 2;
+    const dy = (TARGET_H - drawH) / 2;
+
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, TARGET_W, TARGET_H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(srcVideo, dx, dy, drawW, drawH);
+
+    const blob = await new Promise((resolve) => {
+      canvas.toBlob((b) => resolve(b), 'image/webp', THUMB_QUALITY);
+    });
+
+    if (!blob) return;
+    if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+    thumbBlob = blob;
+    thumbUrl = URL.createObjectURL(blob);
+    thumbTimeSec = srcVideo.currentTime || 0;
+
+    thumbImg.src = thumbUrl;
+    thumbMetaText.innerHTML = `指定位置: <strong>${thumbTimeSec.toFixed(2)}秒</strong> ／ サイズ: <strong>${TARGET_W}×${TARGET_H}</strong> ／ 容量: <strong>${formatBytes(blob.size)}</strong>`;
+
+    if (outMp4Blob) {
+      resThumbSize.textContent = formatBytes(blob.size);
+      outVideo.poster = thumbUrl;
+    }
+  }
+
+  function handleFileSelected(file) {
+    if (!file || !file.type.startsWith('video/')) {
+      alert('動画ファイルを選択してください。');
+      return;
+    }
+    clearError();
+    srcFile = file;
+    if (srcUrl) URL.revokeObjectURL(srcUrl);
+    srcUrl = URL.createObjectURL(file);
+
+    baseNameInput.value = sanitizeBaseName(file.name);
+    resultSection.classList.add('hidden');
+    progressWrap.classList.add('hidden');
+
+    srcVideo.src = srcUrl;
+    srcVideo.load();
+    workSection.classList.remove('hidden');
+
+    srcVideo.onloadedmetadata = () => {
+      const dur = srcVideo.duration || 0;
+      seekRange.max = dur.toFixed(2);
+      seekRange.value = '0';
+      timeLabel.textContent = '0.00s';
+      srcInfoBadge.textContent = `${srcVideo.videoWidth}×${srcVideo.videoHeight} / ${dur.toFixed(1)}s / ${formatBytes(file.size)}`;
+    };
+
+    srcVideo.onloadeddata = () => {
+      // 読み込み直後に先頭フレームを仮サムネイルとして自動生成
+      srcVideo.currentTime = Math.min(0.5, (srcVideo.duration || 1) * 0.1);
+      srcVideo.addEventListener('seeked', () => {
+        captureThumbnailAtCurrentFrame();
+      }, { once: true });
+    };
+  }
+
+  // Events: Upload
+  dropzone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', (e) => {
+    if (e.target.files && e.target.files[0]) {
+      handleFileSelected(e.target.files[0]);
+      fileInput.value = '';
+    }
+  });
+  ['dragenter', 'dragover'].forEach((ev) => {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((ev) => {
+    dropzone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove('dragover');
+    });
+  });
+  dropzone.addEventListener('drop', (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+      handleFileSelected(e.dataTransfer.files[0]);
+    }
+  });
+
+  // Events: Video preview & seek
+  playPauseBtn.addEventListener('click', () => {
+    if (srcVideo.paused) {
+      srcVideo.play();
+      playPauseBtn.textContent = '⏸ 停止';
+    } else {
+      srcVideo.pause();
+      playPauseBtn.textContent = '▶ 再生';
+    }
+  });
+  srcVideo.addEventListener('pause', () => { playPauseBtn.textContent = '▶ 再生'; });
+  srcVideo.addEventListener('play', () => { playPauseBtn.textContent = '⏸ 停止'; });
+
+  srcVideo.addEventListener('timeupdate', () => {
+    const t = srcVideo.currentTime || 0;
+    seekRange.value = t.toFixed(2);
+    timeLabel.textContent = t.toFixed(2) + 's';
+  });
+
+  seekRange.addEventListener('input', () => {
+    srcVideo.pause();
+    const t = parseFloat(seekRange.value) || 0;
+    srcVideo.currentTime = t;
+    timeLabel.textContent = t.toFixed(2) + 's';
+  });
+
+  document.querySelectorAll('[data-nudge]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      srcVideo.pause();
+      const delta = parseFloat(btn.dataset.nudge);
+      const next = Math.max(0, Math.min(srcVideo.duration || 0, (srcVideo.currentTime || 0) + delta));
+      srcVideo.currentTime = next;
+      seekRange.value = next.toFixed(2);
+      timeLabel.textContent = next.toFixed(2) + 's';
+    });
+  });
+
+  captureThumbBtn.addEventListener('click', () => {
+    srcVideo.pause();
+    captureThumbnailAtCurrentFrame();
+  });
+
+  function updateEmbedCode() {
+    const base = sanitizeBaseName(baseNameInput.value);
+    const mp4Name = `${base}.mp4`;
+    const webpName = `${base}_poster.webp`;
+    embedCodeBox.textContent =
+`<video autoplay loop muted playsinline preload="metadata" poster="webp/${webpName}" width="900" height="506" style="width:100%;height:auto;border-radius:8px;">
+  <source src="videos/${mp4Name}" type="video/mp4">
+</video>`;
+  }
+
+  baseNameInput.addEventListener('input', updateEmbedCode);
+
+  // Convert with recommended settings
+  convertBtn.addEventListener('click', async () => {
+    if (!srcFile) return;
+    clearError();
+    srcVideo.pause();
+
+    if (!thumbBlob) {
+      await captureThumbnailAtCurrentFrame();
+    }
+
+    convertBtn.disabled = true;
+    progressWrap.classList.remove('hidden');
+    setProgress(2, '変換準備中...');
+
+    try {
+      const ffmpeg = await ensureFFmpegLoaded();
+      setProgress(15, '動画データを読み込み中...');
+
+      const inputExt = (srcFile.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
+      const inName = `input.${inputExt}`;
+      const outName = 'output.mp4';
+
+      const fileBuf = new Uint8Array(await srcFile.arrayBuffer());
+      await ffmpeg.writeFile(inName, fileBuf);
+
+      setProgress(20, 'H.264軽量MP4へエンコード中...');
+
+      // おすすめ設定固定：900x506(16:9中央切り抜き) / 24fps / H.264 / CRF 29 / 無音 / faststart / yuv420p
+      const vf = `scale=${TARGET_W}:${TARGET_H}:force_original_aspect_ratio=increase,crop=${TARGET_W}:${TARGET_H},fps=${TARGET_FPS}`;
+      await ffmpeg.exec([
+        '-i', inName,
+        '-vf', vf,
+        '-c:v', 'libx264',
+        '-preset', 'medium',
+        '-crf', TARGET_CRF,
+        '-pix_fmt', 'yuv420p',
+        '-an',
+        '-movflags', '+faststart',
+        outName
+      ]);
+
+      setProgress(96, '出力ファイルを生成中...');
+      const outData = await ffmpeg.readFile(outName);
+
+      // メモリ解放
+      try { await ffmpeg.deleteFile(inName); } catch (_) {}
+      try { await ffmpeg.deleteFile(outName); } catch (_) {}
+
+      if (outMp4Url) URL.revokeObjectURL(outMp4Url);
+      outMp4Blob = new Blob([outData.buffer], { type: 'video/mp4' });
+      outMp4Url = URL.createObjectURL(outMp4Blob);
+
+      setProgress(100, '変換完了！');
+
+      // Show Result
+      resBefore.textContent = formatBytes(srcFile.size);
+      resAfter.textContent = formatBytes(outMp4Blob.size);
+      const savedPct = Math.round((1 - outMp4Blob.size / srcFile.size) * 100);
+      resSaved.textContent = savedPct >= 0 ? `-${savedPct}%` : `+${Math.abs(savedPct)}%`;
+      resThumbSize.textContent = thumbBlob ? formatBytes(thumbBlob.size) : '-';
+
+      outVideo.poster = thumbUrl || '';
+      outVideo.src = outMp4Url;
+      outVideo.load();
+      outVideo.play().catch(() => {});
+
+      updateEmbedCode();
+      resultSection.classList.remove('hidden');
+      resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      console.error(err);
+      showError('変換中にエラーが発生しました：' + (err && err.message ? err.message : String(err)));
+    } finally {
+      convertBtn.disabled = false;
+    }
+  });
+
+  function triggerDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  dlMp4Btn.addEventListener('click', () => {
+    if (!outMp4Blob) return;
+    const base = sanitizeBaseName(baseNameInput.value);
+    triggerDownload(outMp4Blob, `${base}.mp4`);
+  });
+
+  dlThumbBtn.addEventListener('click', () => {
+    if (!thumbBlob) return;
+    const base = sanitizeBaseName(baseNameInput.value);
+    triggerDownload(thumbBlob, `${base}_poster.webp`);
+  });
+
+  dlZipBtn.addEventListener('click', async () => {
+    if (!outMp4Blob || typeof JSZip === 'undefined') return;
+    const base = sanitizeBaseName(baseNameInput.value);
+    const zip = new JSZip();
+    zip.file(`${base}.mp4`, outMp4Blob);
+    if (thumbBlob) {
+      zip.file(`${base}_poster.webp`, thumbBlob);
+    }
+    const zipBlob = await zip.generateAsync({ type: 'blob' });
+    triggerDownload(zipBlob, `${base}_web_video.zip`);
+  });
+
+  copyCodeBtn.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(embedCodeBox.textContent);
+      copyCodeBtn.textContent = '✅ コピーしました';
+      setTimeout(() => { copyCodeBtn.textContent = '📋 HTMLタグをコピー'; }, 1800);
+    } catch (_) {
+      alert('コピーに失敗しました。手動で選択してコピーしてください。');
+    }
+  });
+})();
+</script>
+</body>
+</html>
