@@ -6,7 +6,7 @@
 <title>記事用ショート動画 変換ツール（900×506 H.264 &amp; サムネWebP）</title>
 <meta name="description" content="記事埋め込み用ショート動画を900×506・H.264軽量MP4（無音・faststart）へ変換し、指定フレームのサムネイルWebPを同時生成するブラウザ完結ツール。">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/ffmpeg.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/umd/ffmpeg.js" defer></script>
 <style>
   :root {
     --bg: #0f172a;
@@ -20,6 +20,7 @@
     --accent: #10b981;
     --accent-hover: #059669;
     --warn: #f59e0b;
+    --danger: #ef4444;
     --radius: 12px;
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -73,6 +74,7 @@
     background: var(--warn);
   }
   .dot.ready { background: var(--accent); }
+  .dot.error { background: var(--danger); }
 
   main {
     max-width: 760px;
@@ -106,6 +108,25 @@
     background: rgba(59, 130, 246, 0.18);
     color: #60a5fa;
     border: 1px solid rgba(59, 130, 246, 0.35);
+  }
+  .step-badge.ready {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+    border-color: rgba(16, 185, 129, 0.35);
+  }
+
+  .engine-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .engine-desc {
+    font-size: 12px;
+    color: var(--text-muted);
+    flex: 1;
+    min-width: 200px;
   }
 
   .dropzone {
@@ -272,7 +293,7 @@
   .btn-lg { width: 100%; padding: 13px 16px; font-size: 15px; }
 
   .progress-wrap {
-    margin-top: 12px;
+    margin-top: 10px;
   }
   .progress-track {
     width: 100%;
@@ -286,11 +307,12 @@
     height: 100%;
     width: 0%;
     background: linear-gradient(90deg, #3b82f6, #10b981);
-    transition: width 0.2s ease;
+    transition: width 0.15s ease;
   }
   .progress-text {
     display: flex;
     justify-content: space-between;
+    gap: 8px;
     font-size: 12px;
     color: var(--text-muted);
     margin-top: 6px;
@@ -341,6 +363,8 @@
     border-radius: 8px;
     font-size: 12px;
     margin-top: 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
   }
 </style>
 </head>
@@ -354,12 +378,38 @@
     </div>
     <div class="engine-status">
       <span class="dot" id="engineDot"></span>
-      <span id="engineText">変換エンジン待機中</span>
+      <span id="engineText">エンジン未読込</span>
     </div>
   </div>
 </header>
 
 <main>
+  <!-- Step 0: Manual Engine Loader -->
+  <section class="card" id="engineSection">
+    <h2 class="card-title">
+      <span>0. 変換エンジン（FFmpeg.wasm）の準備</span>
+      <span class="step-badge" id="engineBadge">未読込</span>
+    </h2>
+    <div class="engine-panel">
+      <div class="engine-desc" id="engineDesc">
+        H.264変換ライブラリ（約31MB）を手動で読み込みます。先に読み込んでおくと動画変換がすぐ始まります。
+      </div>
+      <button type="button" class="btn btn-primary" id="loadEngineBtn">
+        ⚙ 変換エンジンを読み込む
+      </button>
+    </div>
+    <div class="progress-wrap hidden" id="engineProgressWrap">
+      <div class="progress-track">
+        <div class="progress-fill" id="engineProgressFill"></div>
+      </div>
+      <div class="progress-text">
+        <span id="engineProgressMsg">準備中...</span>
+        <span id="engineProgressPct">0%</span>
+      </div>
+    </div>
+    <div class="error-box hidden" id="engineErrorBox"></div>
+  </section>
+
   <!-- Step 1: Video Input -->
   <section class="card">
     <h2 class="card-title">
@@ -442,7 +492,7 @@
   <section class="card hidden" id="resultSection">
     <h2 class="card-title">
       <span>3. 変換完了・保存</span>
-      <span class="step-badge">GIF風自動ループ確認</span>
+      <span class="step-badge ready">GIF風自動ループ確認</span>
     </h2>
 
     <div class="result-stats">
@@ -476,6 +526,7 @@
 
   let ffmpegInstance = null;
   let ffmpegLoaded = false;
+  let ffmpegLoadingPromise = null;
 
   let srcFile = null;
   let srcUrl = null;
@@ -488,6 +539,15 @@
   // DOM
   const engineDot = document.getElementById('engineDot');
   const engineText = document.getElementById('engineText');
+  const engineBadge = document.getElementById('engineBadge');
+  const engineDesc = document.getElementById('engineDesc');
+  const loadEngineBtn = document.getElementById('loadEngineBtn');
+  const engineProgressWrap = document.getElementById('engineProgressWrap');
+  const engineProgressFill = document.getElementById('engineProgressFill');
+  const engineProgressMsg = document.getElementById('engineProgressMsg');
+  const engineProgressPct = document.getElementById('engineProgressPct');
+  const engineErrorBox = document.getElementById('engineErrorBox');
+
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('fileInput');
   const workSection = document.getElementById('workSection');
@@ -528,6 +588,29 @@
     return (name || '').trim().replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'short_video';
   }
 
+  function showEngineError(msg) {
+    engineErrorBox.textContent = msg;
+    engineErrorBox.classList.remove('hidden');
+    engineDot.classList.remove('ready');
+    engineDot.classList.add('error');
+    engineText.textContent = '読込失敗';
+    engineBadge.textContent = 'エラー';
+    engineBadge.classList.remove('ready');
+  }
+
+  function clearEngineError() {
+    engineErrorBox.textContent = '';
+    engineErrorBox.classList.add('hidden');
+    engineDot.classList.remove('error');
+  }
+
+  function setEngineProgress(pct, msg) {
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    engineProgressFill.style.width = p + '%';
+    engineProgressPct.textContent = p + '%';
+    if (msg) engineProgressMsg.textContent = msg;
+  }
+
   function showError(msg) {
     errorBox.textContent = msg;
     errorBox.classList.remove('hidden');
@@ -545,63 +628,167 @@
     if (msg) progressMsg.textContent = msg;
   }
 
-  async function toBlobURL(url, mimeType) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('CDN取得エラー: ' + res.status);
-    const buf = await res.arrayBuffer();
-    return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+  // 進捗表示付きでバイナリを取得し、Blob URL を生成
+  async function fetchBlobURLWithProgress(url, mimeType, onChunkProgress) {
+    const res = await fetch(url, { mode: 'cors' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+
+    const total = parseInt(res.headers.get('content-length') || '0', 10);
+    if (!res.body || !res.body.getReader) {
+      const buf = await res.arrayBuffer();
+      if (onChunkProgress) onChunkProgress(buf.byteLength, buf.byteLength);
+      return URL.createObjectURL(new Blob([buf], { type: mimeType }));
+    }
+
+    const reader = res.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (onChunkProgress) onChunkProgress(loaded, total);
+    }
+    return URL.createObjectURL(new Blob(chunks, { type: mimeType }));
+  }
+
+  function withTimeout(promise, ms, label) {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error(`${label} がタイムアウトしました（${Math.round(ms / 1000)}秒）`));
+      }, ms);
+      promise.then(
+        (v) => { clearTimeout(timer); resolve(v); },
+        (e) => { clearTimeout(timer); reject(e); }
+      );
+    });
   }
 
   async function ensureFFmpegLoaded() {
     if (ffmpegLoaded && ffmpegInstance) return ffmpegInstance;
-    if (!window.FFmpegWASM || !window.FFmpegWASM.FFmpeg) {
-      throw new Error('FFmpegライブラリの読み込みに失敗しました。ページを再読み込みしてください。');
+    if (ffmpegLoadingPromise) return ffmpegLoadingPromise;
+
+    ffmpegLoadingPromise = (async () => {
+      clearEngineError();
+      loadEngineBtn.disabled = true;
+      loadEngineBtn.textContent = '⏳ 読み込み中...';
+      engineProgressWrap.classList.remove('hidden');
+      engineText.textContent = '読込中...';
+      engineBadge.textContent = '読込中';
+      setEngineProgress(2, 'ライブラリを確認中...');
+
+      if (!window.FFmpegWASM || !window.FFmpegWASM.FFmpeg) {
+        throw new Error('ffmpeg.js（本体スクリプト）の読み込みに失敗しました。通信環境を確認しページを再読み込みしてください。');
+      }
+
+      // 0.12.6 で ffmpeg / worker(814.ffmpeg.js) / core のバージョンを完全一致させる
+      const cdns = [
+        {
+          name: 'jsDelivr',
+          worker: 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.6/dist/umd/814.ffmpeg.js',
+          core: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+          wasm: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
+        },
+        {
+          name: 'unpkg',
+          worker: 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.6/dist/umd/814.ffmpeg.js',
+          core: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
+          wasm: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
+        }
+      ];
+
+      const errors = [];
+      for (const cdn of cdns) {
+        let classWorkerURL = null;
+        let coreURL = null;
+        let wasmURL = null;
+        try {
+          setEngineProgress(5, `[${cdn.name}] Workerスクリプトを取得中...`);
+          // importScriptsラッパーではなく実ファイルを直接Blob URL化（クロスオリジン・ハング回避）
+          classWorkerURL = await withTimeout(
+            fetchBlobURLWithProgress(cdn.worker, 'text/javascript'),
+            15000,
+            'Worker取得'
+          );
+
+          setEngineProgress(12, `[${cdn.name}] コアスクリプトを取得中...`);
+          coreURL = await withTimeout(
+            fetchBlobURLWithProgress(cdn.core, 'text/javascript'),
+            15000,
+            'Core取得'
+          );
+
+          setEngineProgress(18, `[${cdn.name}] WASM本体をダウンロード中...`);
+          wasmURL = await withTimeout(
+            fetchBlobURLWithProgress(cdn.wasm, 'application/wasm', (loaded, total) => {
+              const ratio = total > 0 ? Math.min(1, loaded / total) : 0.5;
+              const pct = 18 + ratio * 70; // 18% -> 88%
+              const detail = total > 0
+                ? `${formatBytes(loaded)} / ${formatBytes(total)}`
+                : `${formatBytes(loaded)} 取得済み`;
+              setEngineProgress(pct, `[${cdn.name}] WASM本体をダウンロード中 (${detail})`);
+            }),
+            60000,
+            'WASMダウンロード'
+          );
+
+          setEngineProgress(92, '変換エンジンを初期化中...');
+          const ffmpeg = new window.FFmpegWASM.FFmpeg();
+          ffmpeg.on('progress', ({ progress }) => {
+            if (typeof progress === 'number' && !isNaN(progress)) {
+              const clamped = Math.max(0, Math.min(1, progress));
+              setProgress(15 + clamped * 80, 'H.264軽量MP4へエンコード中...');
+            }
+          });
+
+          await withTimeout(
+            ffmpeg.load({ classWorkerURL, coreURL, wasmURL }),
+            25000,
+            'FFmpeg初期化'
+          );
+
+          ffmpegInstance = ffmpeg;
+          ffmpegLoaded = true;
+
+          setEngineProgress(100, 'H.264 変換エンジンの準備が完了しました');
+          engineDot.classList.remove('error');
+          engineDot.classList.add('ready');
+          engineText.textContent = 'エンジン準備完了';
+          engineBadge.textContent = '準備完了';
+          engineBadge.classList.add('ready');
+          engineDesc.textContent = '読み込み済みです。動画を選んでそのままH.264軽量化を実行できます。';
+          loadEngineBtn.textContent = '✅ 読込完了';
+          loadEngineBtn.disabled = true;
+          return ffmpegInstance;
+        } catch (e) {
+          errors.push(`${cdn.name}: ${e && e.message ? e.message : String(e)}`);
+          if (classWorkerURL) URL.revokeObjectURL(classWorkerURL);
+          if (coreURL) URL.revokeObjectURL(coreURL);
+          if (wasmURL) URL.revokeObjectURL(wasmURL);
+        }
+      }
+
+      throw new Error('変換エンジンの読み込みに失敗しました。
+' + errors.join('
+'));
+    })();
+
+    try {
+      return await ffmpegLoadingPromise;
+    } catch (err) {
+      ffmpegLoadingPromise = null;
+      loadEngineBtn.disabled = false;
+      loadEngineBtn.textContent = '🔄 エンジンを再読み込み';
+      showEngineError(err && err.message ? err.message : String(err));
+      throw err;
     }
-
-    engineText.textContent = 'エンジン読込中(初回約30MB)...';
-    setProgress(8, '変換エンジン（FFmpeg.wasm）を読み込み中...初回のみ数秒〜十数秒かかります');
-
-    const ffmpeg = new window.FFmpegWASM.FFmpeg();
-    ffmpeg.on('progress', ({ progress }) => {
-      if (typeof progress === 'number' && !isNaN(progress)) {
-        const clamped = Math.max(0, Math.min(1, progress));
-        setProgress(20 + clamped * 75, 'H.264軽量MP4へエンコード中...');
-      }
-    });
-
-    const cdns = [
-      {
-        worker: 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
-        core: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
-        wasm: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
-      },
-      {
-        worker: 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.10/dist/umd/814.ffmpeg.js',
-        core: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.js',
-        wasm: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd/ffmpeg-core.wasm'
-      }
-    ];
-
-    let lastErr = null;
-    for (const cdn of cdns) {
-      try {
-        // GitHub PagesのCross-Origin Worker制約を回避するためBlobラッパー経由で起動
-        const workerBlob = new Blob([`importScripts("${cdn.worker}");`], { type: 'text/javascript' });
-        const classWorkerURL = URL.createObjectURL(workerBlob);
-        const coreURL = await toBlobURL(cdn.core, 'text/javascript');
-        const wasmURL = await toBlobURL(cdn.wasm, 'application/wasm');
-        await ffmpeg.load({ classWorkerURL, coreURL, wasmURL });
-        ffmpegInstance = ffmpeg;
-        ffmpegLoaded = true;
-        engineDot.classList.add('ready');
-        engineText.textContent = 'H.264 エンジン準備完了';
-        return ffmpegInstance;
-      } catch (e) {
-        lastErr = e;
-      }
-    }
-    throw lastErr || new Error('FFmpeg.wasmの初期化に失敗しました。');
   }
+
+  // 手動ロードボタン
+  loadEngineBtn.addEventListener('click', () => {
+    ensureFFmpegLoaded().catch(() => {});
+  });
 
   // サムネイルを900x506（中央Cover）でWebP切り出し
   async function captureThumbnailAtCurrentFrame() {
@@ -671,7 +858,6 @@
     };
 
     srcVideo.onloadeddata = () => {
-      // 読み込み直後に先頭フレームを仮サムネイルとして自動生成
       srcVideo.currentTime = Math.min(0.5, (srcVideo.duration || 1) * 0.1);
       srcVideo.addEventListener('seeked', () => {
         captureThumbnailAtCurrentFrame();
@@ -771,11 +957,11 @@
 
     convertBtn.disabled = true;
     progressWrap.classList.remove('hidden');
-    setProgress(2, '変換準備中...');
+    setProgress(2, '変換エンジンを確認中...');
 
     try {
       const ffmpeg = await ensureFFmpegLoaded();
-      setProgress(15, '動画データを読み込み中...');
+      setProgress(10, '動画データを読み込み中...');
 
       const inputExt = (srcFile.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '') || 'mp4';
       const inName = `input.${inputExt}`;
@@ -784,9 +970,8 @@
       const fileBuf = new Uint8Array(await srcFile.arrayBuffer());
       await ffmpeg.writeFile(inName, fileBuf);
 
-      setProgress(20, 'H.264軽量MP4へエンコード中...');
+      setProgress(15, 'H.264軽量MP4へエンコード中...');
 
-      // おすすめ設定固定：900x506(16:9中央切り抜き) / 24fps / H.264 / CRF 29 / 無音 / faststart / yuv420p
       const vf = `scale=${TARGET_W}:${TARGET_H}:force_original_aspect_ratio=increase,crop=${TARGET_W}:${TARGET_H},fps=${TARGET_FPS}`;
       await ffmpeg.exec([
         '-i', inName,
@@ -803,7 +988,6 @@
       setProgress(96, '出力ファイルを生成中...');
       const outData = await ffmpeg.readFile(outName);
 
-      // メモリ解放
       try { await ffmpeg.deleteFile(inName); } catch (_) {}
       try { await ffmpeg.deleteFile(outName); } catch (_) {}
 
@@ -813,7 +997,6 @@
 
       setProgress(100, '変換完了！');
 
-      // Show Result
       resBefore.textContent = formatBytes(srcFile.size);
       resAfter.textContent = formatBytes(outMp4Blob.size);
       const savedPct = Math.round((1 - outMp4Blob.size / srcFile.size) * 100);
