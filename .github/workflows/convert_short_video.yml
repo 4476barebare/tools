@@ -1,4 +1,4 @@
-name: "Convert Short Videos (900x506 H.264 & Poster WebP)"
+name: "Convert Short Videos (16:9 Ultra-Light H.264 & Poster WebP)"
 
 on:
   push:
@@ -13,20 +13,43 @@ on:
         required: false
         default: ""
         type: string
+      width:
+        description: "出力横幅（16:9自動維持。640=超軽量 / 720=バランス / 900=高解像度）"
+        required: false
+        default: "640"
+        type: choice
+        options:
+          - "640"
+          - "720"
+          - "900"
+      fps:
+        description: "フレームレート（20fps推奨 / 数値が低いほど軽量）"
+        required: false
+        default: "20"
+        type: choice
+        options:
+          - "18"
+          - "20"
+          - "24"
+      crf:
+        description: "画質CRF（おすすめ: 32 / 数値が大きいほど軽量）"
+        required: false
+        default: "32"
+        type: string
+      maxrate_kbps:
+        description: "最大ビットレート上限 kbps（350=10秒で約400KB以下 / 0で無制限）"
+        required: false
+        default: "350"
+        type: string
       thumb_sec:
         description: "サムネイル(poster)を切り出す秒数（例: 1.0）"
         required: false
         default: "1.0"
         type: string
-      crf:
-        description: "H.264 画質CRF（おすすめ: 29 / 数値が大きいほど軽量）"
-        required: false
-        default: "29"
-        type: string
       delete_source:
-        description: "変換成功後に raw_videos/ 内の元動画を自動削除する（リポジトリ肥大化防止）"
+        description: "変換後に raw_videos/ の元動画を削除する（普段はOFF推奨・掃除したい時だけON）"
         required: false
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -55,18 +78,31 @@ jobs:
           fi
           ffmpeg -version | head -n 1
 
-      - name: Convert videos to 900x506 H.264 MP4 and Poster WebP
+      - name: Convert videos to Ultra-Light 16:9 H.264 MP4 and Poster WebP
         env:
           TARGET_FILE: ${{ inputs.target_file || '' }}
+          OUT_W: ${{ inputs.width || '640' }}
+          FPS_VAL: ${{ inputs.fps || '20' }}
+          CRF_VAL: ${{ inputs.crf || '32' }}
+          MAXRATE_KBPS: ${{ inputs.maxrate_kbps || '350' }}
           THUMB_SEC: ${{ inputs.thumb_sec || '1.0' }}
-          CRF_VAL: ${{ inputs.crf || '29' }}
-          DELETE_SOURCE: ${{ inputs.delete_source == '' && 'true' || inputs.delete_source }}
+          DELETE_SOURCE: ${{ inputs.delete_source == '' && 'false' || inputs.delete_source }}
         run: |
           set -euo pipefail
           mkdir -p raw_videos videos webp
+          # raw_videos フォルダがGitから消えないよう .gitkeep を常時維持
+          touch raw_videos/.gitkeep
 
-          echo "### 🎬 ショート動画 自動変換結果（900×506 H.264 / WebP）" >> "$GITHUB_STEP_SUMMARY"
-          echo "| ファイル名 | 変換前 | MP4 (H.264) | 削減率 | サムネWebP | ステータス |" >> "$GITHUB_STEP_SUMMARY"
+          # 16:9 の偶数高さを算出 (640->360, 720->406, 900->506)
+          case "$OUT_W" in
+            640) OUT_H=360 ;;
+            720) OUT_H=406 ;;
+            900) OUT_H=506 ;;
+            *)   OUT_H=$(( (OUT_W * 9 / 16) / 2 * 2 )) ;;
+          esac
+
+          echo "### 🎬 ショート動画 超軽量変換結果 (${OUT_W}x${OUT_H} / ${FPS_VAL}fps / CRF ${CRF_VAL} / maxrate ${MAXRATE_KBPS}k)" >> "$GITHUB_STEP_SUMMARY"
+          echo "| ファイル名 | 変換前 | MP4 (H.264) | 削減率 | サムネWebP | 元動画 |" >> "$GITHUB_STEP_SUMMARY"
           echo "| :--- | :---: | :---: | :---: | :---: | :---: |" >> "$GITHUB_STEP_SUMMARY"
 
           shopt -s nullglob nocaseglob
@@ -78,7 +114,7 @@ jobs:
 
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "⏭️ raw_videos/ に変換対象の動画が見つかりませんでした。"
-            echo "| (なし) | - | - | - | - | ⏭️ 対象なし |" >> "$GITHUB_STEP_SUMMARY"
+            echo "| (なし) | - | - | - | - | - |" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -93,7 +129,6 @@ jobs:
 
             FILENAME=$(basename "$SRC")
             BASENAME="${FILENAME%.*}"
-            # ファイル名からスペースや記号を安全なアンダースコアへ正規化
             SAFE_NAME=$(echo "$BASENAME" | sed -E 's/[^a-zA-Z0-9_-]+/_/g; s/^_+//; s/_+$//')
             if [ -z "$SAFE_NAME" ]; then
               SAFE_NAME="video_$(date +%s)"
@@ -105,7 +140,6 @@ jobs:
             ORIG_BYTES=$(stat -c%s "$SRC")
             ORIG_MB=$(awk "BEGIN {printf \"%.2f MB\", $ORIG_BYTES/1048576}")
 
-            # 動画の尺を取得し、サムネ指定秒数が尺を超えないよう自動補正
             DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$SRC" 2>/dev/null || echo "2.0")
             ACTUAL_THUMB_SEC=$(awk -v req="$THUMB_SEC" -v dur="$DURATION" 'BEGIN {
               if (dur <= 0.2) { printf "0.0" }
@@ -114,14 +148,22 @@ jobs:
               else { printf "%.2f", req }
             }')
 
-            echo "▶ 変換開始: $SRC -> $OUT_MP4 (CRF=$CRF_VAL, thumb=${ACTUAL_THUMB_SEC}s)"
+            echo "▶ 変換開始: $SRC -> $OUT_MP4 (${OUT_W}x${OUT_H}, ${FPS_VAL}fps, CRF=${CRF_VAL}, maxrate=${MAXRATE_KBPS}k, thumb=${ACTUAL_THUMB_SEC}s)"
 
-            # 1) 900x506 / 24fps / H.264 / CRF29 / 無音 / faststart
+            # ビットレート上限オプション（水中映像の容量膨張を確実に抑える）
+            RATE_ARGS=()
+            if [ "$MAXRATE_KBPS" != "0" ] && [ -n "$MAXRATE_KBPS" ]; then
+              BUFSIZE_KBPS=$((MAXRATE_KBPS * 2))
+              RATE_ARGS=(-maxrate "${MAXRATE_KBPS}k" -bufsize "${BUFSIZE_KBPS}k")
+            fi
+
+            # 1) 超軽量 H.264 MP4（軽いデノイズ hqdn3d で水中の細かいノイズを抑えて圧縮効率UP）
             ffmpeg -y -v warning -i "$SRC" \
-              -vf "scale=900:506:force_original_aspect_ratio=increase,crop=900:506,fps=24" \
+              -vf "scale=${OUT_W}:${OUT_H}:force_original_aspect_ratio=increase,crop=${OUT_W}:${OUT_H},hqdn3d=1.5:1.5:6:6,fps=${FPS_VAL}" \
               -c:v libx264 \
               -preset slow \
               -crf "$CRF_VAL" \
+              "${RATE_ARGS[@]}" \
               -pix_fmt yuv420p \
               -an \
               -movflags +faststart \
@@ -132,7 +174,7 @@ jobs:
               -vframes 1 \
               -vf "scale=900:506:force_original_aspect_ratio=increase,crop=900:506" \
               -c:v libwebp \
-              -quality 80 \
+              -quality 78 \
               "$OUT_WEBP"
 
             MP4_BYTES=$(stat -c%s "$OUT_MP4")
@@ -141,7 +183,14 @@ jobs:
             WEBP_KB=$(awk "BEGIN {printf \"%.1f KB\", $WEBP_BYTES/1024}")
             SAVED_PCT=$(awk "BEGIN {printf \"-%.1f%%\", (1 - $MP4_BYTES/$ORIG_BYTES)*100}")
 
-            echo "| \`${SAFE_NAME}\` | ${ORIG_MB} | **${MP4_KB}** | **${SAVED_PCT}** | ${WEBP_KB} | ✅ 完了 |" >> "$GITHUB_STEP_SUMMARY"
+            SRC_STATUS="保持（再実行可）"
+            if [ "$DELETE_SOURCE" = "true" ]; then
+              rm -f "$SRC"
+              SRC_STATUS="削除済み"
+              echo "🧹 元動画を削除しました: $SRC"
+            fi
+
+            echo "| \`${SAFE_NAME}\` | ${ORIG_MB} | **${MP4_KB}** | **${SAVED_PCT}** | ${WEBP_KB} | ${SRC_STATUS} |" >> "$GITHUB_STEP_SUMMARY"
 
             SNIPPETS="${SNIPPETS}
           \`\`\`html
@@ -151,12 +200,6 @@ jobs:
           </video>
           \`\`\`
           "
-
-            # 元動画の自動削除（リポジトリ肥大化防止）
-            if [ "$DELETE_SOURCE" = "true" ]; then
-              rm -f "$SRC"
-              echo "🧹 元動画を削除しました: $SRC"
-            fi
 
             CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
           done
@@ -175,7 +218,7 @@ jobs:
           git add videos/ webp/ raw_videos/
 
           if ! git diff --cached --quiet; then
-            git commit -m "🎬 auto: ショート動画を900x506 H.264とサムネWebPに変換"
+            git commit -m "🎬 auto: ショート動画を超軽量H.264とサムネWebPに変換"
             git pull --rebase --autostash origin main
             git push origin main
             echo "✅ 変換後のMP4・サムネWebPをリポジトリへ反映しました。"
