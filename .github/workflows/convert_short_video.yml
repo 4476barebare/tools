@@ -1,0 +1,184 @@
+name: "Convert Short Videos (900x506 H.264 & Poster WebP)"
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "raw_videos/**"
+  workflow_dispatch:
+    inputs:
+      target_file:
+        description: "特定のファイル名のみ処理する場合に指定（空欄なら raw_videos/ 内の全動画）"
+        required: false
+        default: ""
+        type: string
+      thumb_sec:
+        description: "サムネイル(poster)を切り出す秒数（例: 1.0）"
+        required: false
+        default: "1.0"
+        type: string
+      crf:
+        description: "H.264 画質CRF（おすすめ: 29 / 数値が大きいほど軽量）"
+        required: false
+        default: "29"
+        type: string
+      delete_source:
+        description: "変換成功後に raw_videos/ 内の元動画を自動削除する（リポジトリ肥大化防止）"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  convert-videos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ensure FFmpeg is installed
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: Convert videos to 900x506 H.264 MP4 and Poster WebP
+        env:
+          TARGET_FILE: ${{ inputs.target_file || '' }}
+          THUMB_SEC: ${{ inputs.thumb_sec || '1.0' }}
+          CRF_VAL: ${{ inputs.crf || '29' }}
+          DELETE_SOURCE: ${{ inputs.delete_source == '' && 'true' || inputs.delete_source }}
+        run: |
+          set -euo pipefail
+          mkdir -p raw_videos videos webp
+
+          echo "### 🎬 ショート動画 自動変換結果（900×506 H.264 / WebP）" >> "$GITHUB_STEP_SUMMARY"
+          echo "| ファイル名 | 変換前 | MP4 (H.264) | 削減率 | サムネWebP | ステータス |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| :--- | :---: | :---: | :---: | :---: | :---: |" >> "$GITHUB_STEP_SUMMARY"
+
+          shopt -s nullglob nocaseglob
+          if [ -n "$TARGET_FILE" ]; then
+            FILES=("raw_videos/${TARGET_FILE}")
+          else
+            FILES=(raw_videos/*.mp4 raw_videos/*.mov raw_videos/*.webm raw_videos/*.mkv raw_videos/*.m4v)
+          fi
+
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "⏭️ raw_videos/ に変換対象の動画が見つかりませんでした。"
+            echo "| (なし) | - | - | - | - | ⏭️ 対象なし |" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          SNIPPETS=""
+          CONVERTED_COUNT=0
+
+          for SRC in "${FILES[@]}"; do
+            if [ ! -f "$SRC" ]; then
+              echo "⚠️ ファイルが見つかりません: $SRC"
+              continue
+            fi
+
+            FILENAME=$(basename "$SRC")
+            BASENAME="${FILENAME%.*}"
+            # ファイル名からスペースや記号を安全なアンダースコアへ正規化
+            SAFE_NAME=$(echo "$BASENAME" | sed -E 's/[^a-zA-Z0-9_-]+/_/g; s/^_+//; s/_+$//')
+            if [ -z "$SAFE_NAME" ]; then
+              SAFE_NAME="video_$(date +%s)"
+            fi
+
+            OUT_MP4="videos/${SAFE_NAME}.mp4"
+            OUT_WEBP="webp/${SAFE_NAME}_poster.webp"
+
+            ORIG_BYTES=$(stat -c%s "$SRC")
+            ORIG_MB=$(awk "BEGIN {printf \"%.2f MB\", $ORIG_BYTES/1048576}")
+
+            # 動画の尺を取得し、サムネ指定秒数が尺を超えないよう自動補正
+            DURATION=$(ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$SRC" 2>/dev/null || echo "2.0")
+            ACTUAL_THUMB_SEC=$(awk -v req="$THUMB_SEC" -v dur="$DURATION" 'BEGIN {
+              if (dur <= 0.2) { printf "0.0" }
+              else if (req >= dur) { printf "%.2f", dur * 0.2 }
+              else if (req < 0) { printf "0.0" }
+              else { printf "%.2f", req }
+            }')
+
+            echo "▶ 変換開始: $SRC -> $OUT_MP4 (CRF=$CRF_VAL, thumb=${ACTUAL_THUMB_SEC}s)"
+
+            # 1) 900x506 / 24fps / H.264 / CRF29 / 無音 / faststart
+            ffmpeg -y -v warning -i "$SRC" \
+              -vf "scale=900:506:force_original_aspect_ratio=increase,crop=900:506,fps=24" \
+              -c:v libx264 \
+              -preset slow \
+              -crf "$CRF_VAL" \
+              -pix_fmt yuv420p \
+              -an \
+              -movflags +faststart \
+              "$OUT_MP4"
+
+            # 2) サムネイル (900x506 WebP)
+            ffmpeg -y -v warning -ss "$ACTUAL_THUMB_SEC" -i "$SRC" \
+              -vframes 1 \
+              -vf "scale=900:506:force_original_aspect_ratio=increase,crop=900:506" \
+              -c:v libwebp \
+              -quality 80 \
+              "$OUT_WEBP"
+
+            MP4_BYTES=$(stat -c%s "$OUT_MP4")
+            WEBP_BYTES=$(stat -c%s "$OUT_WEBP")
+            MP4_KB=$(awk "BEGIN {printf \"%.1f KB\", $MP4_BYTES/1024}")
+            WEBP_KB=$(awk "BEGIN {printf \"%.1f KB\", $WEBP_BYTES/1024}")
+            SAVED_PCT=$(awk "BEGIN {printf \"-%.1f%%\", (1 - $MP4_BYTES/$ORIG_BYTES)*100}")
+
+            echo "| \`${SAFE_NAME}\` | ${ORIG_MB} | **${MP4_KB}** | **${SAVED_PCT}** | ${WEBP_KB} | ✅ 完了 |" >> "$GITHUB_STEP_SUMMARY"
+
+            SNIPPETS="${SNIPPETS}
+          \`\`\`html
+          <!-- ${SAFE_NAME} -->
+          <video autoplay loop muted playsinline preload=\"metadata\" poster=\"webp/${SAFE_NAME}_poster.webp\" width=\"900\" height=\"506\" style=\"width:100%;height:auto;border-radius:8px;\">
+            <source src=\"videos/${SAFE_NAME}.mp4\" type=\"video/mp4\">
+          </video>
+          \`\`\`
+          "
+
+            # 元動画の自動削除（リポジトリ肥大化防止）
+            if [ "$DELETE_SOURCE" = "true" ]; then
+              rm -f "$SRC"
+              echo "🧹 元動画を削除しました: $SRC"
+            fi
+
+            CONVERTED_COUNT=$((CONVERTED_COUNT + 1))
+          done
+
+          if [ "$CONVERTED_COUNT" -gt 0 ]; then
+            echo "" >> "$GITHUB_STEP_SUMMARY"
+            echo "#### 📋 記事貼り付け用HTMLタグ" >> "$GITHUB_STEP_SUMMARY"
+            echo "$SNIPPETS" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Commit and Push converted files
+        run: |
+          git config --local user.name "github-actions[bot]"
+          git config --local user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add videos/ webp/ raw_videos/
+
+          if ! git diff --cached --quiet; then
+            git commit -m "🎬 auto: ショート動画を900x506 H.264とサムネWebPに変換"
+            git pull --rebase --autostash origin main
+            git push origin main
+            echo "✅ 変換後のMP4・サムネWebPをリポジトリへ反映しました。"
+          else
+            echo "⏭️ 変更がないためコミットをスキップしました。"
+          fi
