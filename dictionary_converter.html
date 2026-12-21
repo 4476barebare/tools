@@ -1,0 +1,1805 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dictionary 相互コンバーター（JSON ⇄ XLSX）｜釣り行こNAVI Tools</title>
+  <meta name="robots" content="noindex, nofollow">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --ink: #162033;
+      --muted: #64748b;
+      --line: #dbe3ee;
+      --navy: #191970;
+      --blue: #155eef;
+      --blue-d: #0f49bd;
+      --blue-soft: #eef4ff;
+      --green: #067647;
+      --green-bg: #ecfdf3;
+      --green-bd: #abefc6;
+      --amber: #b54708;
+      --amber-bg: #fffaeb;
+      --amber-bd: #fedf89;
+      --red: #b42318;
+      --red-bg: #fef3f2;
+      --red-bd: #fecdca;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Segoe UI", sans-serif;
+      line-height: 1.55;
+      padding: 18px 14px 56px;
+    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    header.top {
+      background: linear-gradient(135deg, #191970 0%, #155eef 100%);
+      color: #fff;
+      border-radius: 16px;
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 20px rgba(25, 25, 112, 0.14);
+    }
+    header.top h1 { margin: 0 0 4px; font-size: 1.25rem; }
+    header.top p { margin: 0; font-size: 0.84rem; opacity: 0.92; }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .mode-tab {
+      border: 2px solid var(--line);
+      background: var(--card);
+      color: var(--ink);
+      border-radius: 14px;
+      padding: 14px 12px;
+      font-size: 0.96rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .mode-tab span {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .mode-tab.active {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+      color: var(--blue-d);
+    }
+    .mode-tab.active span { color: var(--blue-d); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 16px 18px;
+      margin-bottom: 14px;
+      box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+    }
+    .card h2 {
+      margin: 0 0 10px;
+      font-size: 1rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .sub { margin: 0; font-size: 0.82rem; color: var(--muted); }
+
+    .src-tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .src-tab {
+      border: 1px solid var(--line);
+      background: #f8fafc;
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .src-tab.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+
+    .dropzone {
+      border: 2px dashed #93b4f6;
+      background: #f8fbff;
+      border-radius: 14px;
+      padding: 26px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .dropzone.dragover {
+      background: #e6efff;
+      border-color: var(--blue);
+    }
+    .dropzone strong { display: block; font-size: 0.96rem; margin-bottom: 4px; color: var(--navy); }
+    .dropzone small { color: var(--muted); font-size: 0.8rem; }
+
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .row-between { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+
+    input[type="text"], input[type="url"], select {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 9px 11px;
+      font-size: 0.86rem;
+      color: var(--ink);
+      background: #fff;
+    }
+    input[type="text"]:focus, select:focus {
+      outline: 2px solid #c7d7fe;
+      border-color: var(--blue);
+    }
+    .grow { flex: 1 1 220px; min-width: 0; }
+
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 15px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: opacity 0.15s;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--blue-d); }
+    .btn-green { background: var(--green); color: #fff; }
+    .btn-soft { background: var(--blue-soft); color: var(--blue-d); border: 1px solid #c7d7fe; }
+    .btn-outline { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+    .btn-danger-soft { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-bd); }
+    .btn-sm { padding: 6px 11px; font-size: 0.8rem; border-radius: 8px; }
+
+    .drive-box {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 13px;
+      background: #fafcff;
+    }
+    .drive-auth-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--line);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #e2e8f0;
+      color: #334155;
+    }
+    .status-pill.ok { background: var(--green-bg); color: var(--green); }
+    .status-pill.warn { background: var(--amber-bg); color: var(--amber); }
+    .status-pill.err { background: var(--red-bg); color: var(--red); }
+
+    .drive-list {
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #fff;
+      margin-top: 8px;
+    }
+    .drive-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 11px;
+      border-bottom: 1px solid #edf2f7;
+      font-size: 0.84rem;
+    }
+    .drive-item:last-child { border-bottom: 0; }
+    .drive-item label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      flex: 1;
+      min-width: 0;
+    }
+    .drive-item .fname {
+      font-weight: 700;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .drive-item .fmeta { font-size: 0.74rem; color: var(--muted); white-space: nowrap; }
+
+    .banner {
+      border-radius: 12px;
+      padding: 11px 14px;
+      font-size: 0.84rem;
+      margin-bottom: 12px;
+      line-height: 1.5;
+      white-space: pre-line;
+    }
+    .banner.info { background: var(--blue-soft); color: var(--blue-d); border: 1px solid #c7d7fe; }
+    .banner.ok { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-bd); }
+    .banner.warn { background: var(--amber-bg); color: var(--amber); border: 1px solid var(--amber-bd); }
+    .banner.err { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-bd); }
+
+    .sheet-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .sheet-card {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px;
+      background: #fafcff;
+    }
+    .sheet-card h3 {
+      margin: 0 0 4px;
+      font-size: 0.95rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+    .chip {
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #e9eff8;
+      color: #243b6b;
+      font-weight: 600;
+    }
+    .chip.new { background: #dcfce7; color: #166534; }
+    .chip.skip { background: #e2e8f0; color: #64748b; text-decoration: line-through; }
+
+    table.col-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+      margin-top: 8px;
+    }
+    table.col-table th, table.col-table td {
+      border-bottom: 1px solid var(--line);
+      padding: 7px 8px;
+      text-align: left;
+    }
+    table.col-table th {
+      background: #f8fafc;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .msg-list {
+      margin: 6px 0 0;
+      padding-left: 18px;
+      font-size: 0.78rem;
+    }
+    .msg-list.err { color: var(--red); }
+    .msg-list.warn { color: var(--amber); }
+
+    pre.preview {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 12px;
+      border-radius: 10px;
+      font-size: 0.76rem;
+      max-height: 320px;
+      overflow: auto;
+      margin: 8px 0 0;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    details.help {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    details.help summary { cursor: pointer; font-weight: 700; color: var(--blue-d); }
+    .check-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      cursor: pointer;
+    }
+    .hidden { display: none !important; }
+    .mt-8 { margin-top: 8px; }
+    .mt-12 { margin-top: 12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Dictionary 相互コンバーター（JSON ⇄ XLSX）</h1>
+    <p>各県の <code>*_dictionary.json</code> を 1冊のExcel（県別シート）へ統合し、編集後に県別JSONへ戻せる管理ツール（<code>method</code> 列＋任意の新規追加列に自動対応）</p>
+  </header>
+
+  <div class="mode-tabs">
+    <button type="button" id="tabJ2X" class="mode-tab active">
+      📥 JSON → XLSX（1冊にまとめる）
+      <span>複数県の *_dictionary.json を1冊の .xlsx へ変換</span>
+    </button>
+    <button type="button" id="tabX2J" class="mode-tab">
+      📤 XLSX → JSON（県別に書き出す）
+      <span>編集した .xlsx / Googleスプレッドシートを県別 JSON へ変換</span>
+    </button>
+  </div>
+
+  <!-- =========================================================
+       モード1: JSON → XLSX
+  ========================================================= -->
+  <section id="panelJ2X">
+    <div class="card">
+      <h2>1. 元の <code>*_dictionary.json</code> を読み込む</h2>
+      <div class="src-tabs" id="j2xSrcTabs">
+        <button type="button" class="src-tab active" data-src="file">📁 ファイルから</button>
+        <button type="button" class="src-tab" data-src="drive">☁️ Googleドライブから</button>
+        <button type="button" class="src-tab" data-src="repo">🌐 リポジトリ（../KANTO/）から</button>
+      </div>
+
+      <!-- 1-A: ローカルファイル -->
+      <div id="j2xSrcFile">
+        <div id="j2xDropzone" class="dropzone">
+          <strong>*_dictionary.json をここにドラッグ＆ドロップ（複数選択可）</strong>
+          <small>例: TOKYO_dictionary.json / IBARAKI_dictionary.json / KANAGAWA_dictionary.json / CHIBA_dictionary.json</small>
+          <input type="file" id="j2xFileInput" accept=".json,application/json" multiple class="hidden">
+        </div>
+      </div>
+
+      <!-- 1-B: Googleドライブ -->
+      <div id="j2xSrcDrive" class="hidden">
+        <div class="drive-box">
+          <div class="drive-auth-bar">
+            <div class="row">
+              <span id="j2xDriveStatus" class="status-pill">未接続</span>
+              <span class="sub">Googleドライブから <code>*_dictionary.json</code> を直接選択して読み込みます</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-soft btn-sm js-drive-login">Googleにログイン</button>
+              <button type="button" class="btn btn-outline btn-sm js-drive-logout hidden">ログアウト</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <input type="text" id="j2xClientId" class="grow js-client-id" placeholder="Google OAuth クライアントID（xxxx.apps.googleusercontent.com）">
+            <button type="button" class="btn btn-outline btn-sm js-save-client-id">IDを保存</button>
+          </div>
+          <details class="help">
+            <summary>Googleドライブ連携の初回設定（1回だけ・GAS不要）</summary>
+            <p class="mt-8">
+              1) Google Cloud Console で「Google Drive API」を有効化し、「OAuthクライアントID（ウェブアプリケーション）」を作成します。<br>
+              2) 承認済みの JavaScript 生成元に、このページを開くオリジン（例: <code>https://turiiko-navi.com</code>）を登録します。<br>
+              3) 発行されたクライアントIDを上の欄に貼って「IDを保存」を押すと、以降は「Googleにログイン」だけで非公開ドライブから直接読み込めます。
+            </p>
+          </details>
+
+          <div class="row mt-12">
+            <input type="text" id="j2xDriveQuery" class="grow" value="_dictionary.json" placeholder="ファイル名検索キーワード">
+            <button type="button" id="j2xDriveSearchBtn" class="btn btn-primary btn-sm">ドライブを検索</button>
+          </div>
+          <div id="j2xDriveList" class="drive-list hidden"></div>
+          <div id="j2xDriveActions" class="row-between mt-8 hidden">
+            <label class="check-label"><input type="checkbox" id="j2xDriveCheckAll"> 表示中をすべて選択</label>
+            <button type="button" id="j2xDriveLoadSelectedBtn" class="btn btn-green btn-sm">選択したJSONを読み込む</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1-C: リポジトリ相対パス -->
+      <div id="j2xSrcRepo" class="hidden">
+        <div class="drive-box">
+          <p class="sub">このHTMLを <code>tools/</code> に配置している場合、同じサイト上の <code>../KANTO/*_dictionary.json</code> を一括読み込みできます。</p>
+          <div class="row mt-8">
+            <input type="text" id="repoBasePath" value="../KANTO" style="width:150px" placeholder="../KANTO">
+            <input type="text" id="repoPrefList" class="grow" value="TOKYO, IBARAKI, KANAGAWA, CHIBA" placeholder="県コードをカンマ区切り">
+            <button type="button" id="btnLoadFromRepo" class="btn btn-primary btn-sm">一括読み込み</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="j2xMessage" class="banner hidden"></div>
+
+    <div id="j2xResultCard" class="card hidden">
+      <h2>
+        <span>2. 読み込み済みシート（1冊に統合）</span>
+        <button type="button" id="btnJ2XClear" class="btn btn-danger-soft btn-sm">読み込みをクリア</button>
+      </h2>
+      <div id="j2xSheetGrid" class="sheet-grid"></div>
+
+      <div class="row mt-12" style="padding-top:12px;border-top:1px solid var(--line);">
+        <label class="sub">出力ファイル名:</label>
+        <input type="text" id="xlsxOutName" value="dictionary.xlsx" style="width:200px">
+        <label class="check-label">
+          <input type="checkbox" id="optEnsureMethod" checked>
+          <code>method</code> 列を自動追加
+        </label>
+        <label class="check-label">
+          <input type="checkbox" id="optAddMemoCol">
+          管理メモ列（<code>_memo</code>）を追加
+        </label>
+        <button type="button" id="btnDownloadXlsx" class="btn btn-green">📥 1冊の .xlsx をダウンロード</button>
+      </div>
+      <p class="sub mt-8">
+        ※ <code>alternateName</code>・<code>method</code> はカンマ区切り、<code>sns</code> はURL内カンマを壊さないよう改行区切りで出力します。シートに新しく追加した任意の列も、逆変換時に自動でJSON項目になります。
+      </p>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       モード2: XLSX → JSON
+  ========================================================= -->
+  <section id="panelX2J" class="hidden">
+    <div class="card">
+      <h2>1. 編集済みの <code>.xlsx</code>（または Googleスプレッドシート）を読み込む</h2>
+      <div class="src-tabs" id="x2jSrcTabs">
+        <button type="button" class="src-tab active" data-src="file">📁 ファイルから</button>
+        <button type="button" class="src-tab" data-src="drive">☁️ Googleドライブから</button>
+      </div>
+
+      <!-- 2-A: ローカルファイル -->
+      <div id="x2jSrcFile">
+        <div id="x2jDropzone" class="dropzone">
+          <strong>.xlsx / .csv ファイルをここにドラッグ＆ドロップ</strong>
+          <small>県別タブ（TOKYO / IBARAKI / KANAGAWA / CHIBA 等）が入った1冊の .xlsx をそのまま変換できます</small>
+          <input type="file" id="x2jFileInput" accept=".xlsx,.xls,.csv" multiple class="hidden">
+        </div>
+      </div>
+
+      <!-- 2-B: Googleドライブ -->
+      <div id="x2jSrcDrive" class="hidden">
+        <div class="drive-box">
+          <div class="drive-auth-bar">
+            <div class="row">
+              <span id="x2jDriveStatus" class="status-pill">未接続</span>
+              <span class="sub">Googleスプレッドシート（全タブ自動取得）または <code>.xlsx</code> を直接読み込みます</span>
+            </div>
+            <div class="row">
+              <button type="button" class="btn btn-soft btn-sm js-drive-login">Googleにログイン</button>
+              <button type="button" class="btn btn-outline btn-sm js-drive-logout hidden">ログアウト</button>
+            </div>
+          </div>
+
+          <div class="row">
+            <input type="text" id="x2jClientId" class="grow js-client-id" placeholder="Google OAuth クライアントID（xxxx.apps.googleusercontent.com）">
+            <button type="button" class="btn btn-outline btn-sm js-save-client-id">IDを保存</button>
+          </div>
+
+          <!-- URL / ファイルID直接指定 -->
+          <div class="row mt-12">
+            <input type="text" id="x2jDriveUrlInput" class="grow" placeholder="Googleスプレッドシート / ドライブファイルのURL または ID を貼付">
+            <button type="button" id="x2jDriveUrlLoadBtn" class="btn btn-primary btn-sm">URL/IDから読込</button>
+          </div>
+          <div id="x2jUrlFallbackBox" class="mt-8 hidden"></div>
+
+          <!-- ドライブ内検索 -->
+          <div class="row mt-12">
+            <input type="text" id="x2jDriveQuery" class="grow" value="dictionary" placeholder="ドライブ内のスプレッドシート / .xlsx を検索">
+            <button type="button" id="x2jDriveSearchBtn" class="btn btn-soft btn-sm">ドライブを検索</button>
+          </div>
+          <div id="x2jDriveList" class="drive-list hidden"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="x2jMessage" class="banner hidden"></div>
+
+    <!-- 動的列マッピング設定 -->
+    <div id="x2jColCard" class="card hidden">
+      <h2>
+        <span>2. 検出された列と出力ルール（追加列は自動対応）</span>
+        <button type="button" id="btnRebuildJson" class="btn btn-soft btn-sm">設定を反映して再生成</button>
+      </h2>
+      <p class="sub">
+        シートに追加された列は自動でJSONキーになります。同名列を横に複数並べた場合（例: <code>method</code>, <code>method</code> や <code>tags_1</code>, <code>tags_2</code>）や、ヘッダー末尾に <code>[]</code> を付けた列は自動で配列化されます。<code>_</code> または <code>#</code> 始まりの列・シートは出力対象外です。
+      </p>
+      <div style="overflow-x:auto;">
+        <table class="col-table">
+          <thead>
+            <tr>
+              <th>JSONキー名</th>
+              <th>元ヘッダー / 列数</th>
+              <th>種別</th>
+              <th>出力型の設定</th>
+            </tr>
+          </thead>
+          <tbody id="x2jColTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 出力結果カード -->
+    <div id="x2jResultCard" class="card hidden">
+      <h2>
+        <span>3. 変換結果（県別 JSON）</span>
+        <div class="row">
+          <select id="jsonIndentSelect">
+            <option value="2" selected>整形JSON（インデント2）</option>
+            <option value="0">圧縮JSON（1行）</option>
+          </select>
+          <button type="button" id="btnDownloadAllZip" class="btn btn-green">📦 全県をZIPで一括ダウンロード</button>
+        </div>
+      </h2>
+      <div id="x2jSheetGrid" class="sheet-grid"></div>
+      <div id="x2jPreviewBox" class="mt-12 hidden">
+        <div class="row-between">
+          <strong id="x2jPreviewTitle" style="font-size:0.88rem;"></strong>
+          <button type="button" id="btnClosePreview" class="btn btn-outline btn-sm">プレビューを閉じる</button>
+        </div>
+        <pre id="x2jPreviewCode" class="preview"></pre>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  // =========================================================
+  // 設定・標準スキーマ定義
+  // =========================================================
+  const STANDARD_KEYS = [
+    'fishingCooperative',
+    'alternateName',
+    'regionalName',
+    'waterName',
+    'addressRegion',
+    'addressLocality',
+    'description',
+    'url',
+    'sns',
+    'method'
+  ];
+
+  // 標準で配列として扱うキー（新規列でも複数列 or 末尾[] or 画面設定で配列化可能）
+  const DEFAULT_ARRAY_COMMA_KEYS = new Set(['alternateName', 'method', 'methods']);
+  const DEFAULT_ARRAY_NEWLINE_KEYS = new Set(['sns']);
+  const URL_CHECK_KEYS = new Set(['url', 'sns']);
+  const STORAGE_CLIENT_ID_KEY = 'turiiko_dict_conv_gdrive_client_id';
+  const STORAGE_COL_TYPES_KEY = 'turiiko_dict_conv_col_types';
+  const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+
+  // =========================================================
+  // アプリ状態
+  // =========================================================
+  const state = {
+    // JSON -> XLSX 用: { [prefCode]: { prefCode, fileName, dictObj, keys, count, methodCount } }
+    j2xMap: {},
+    // XLSX -> JSON 用: [{ sheetName, prefCode, rawRows }]
+    x2jRawSheets: [],
+    // 検出列情報: [{ key, rawHeaders, colCount, isStandard, isIgnored, defaultType }]
+    x2jColumns: [],
+    // ユーザー変更の列型: { [key]: 'auto' | 'string' | 'array_comma' | 'array_newline' | 'boolean' | 'number' | 'ignore' }
+    colTypeOverrides: loadSavedColTypes(),
+    // 生成済みJSON結果: [{ sheetName, prefCode, fileName, dictObj, jsonStr, count, methodCount, errors, warnings }]
+    x2jResults: [],
+    // Google Drive OAuth 状態
+    drive: {
+      clientId: localStorage.getItem(STORAGE_CLIENT_ID_KEY) || '',
+      accessToken: '',
+      expiresAt: 0,
+      tokenClient: null
+    }
+  };
+
+  function loadSavedColTypes() {
+    try {
+      const raw = localStorage.getItem(STORAGE_COL_TYPES_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveColTypes() {
+    try {
+      localStorage.setItem(STORAGE_COL_TYPES_KEY, JSON.stringify(state.colTypeOverrides));
+    } catch (e) {}
+  }
+
+  // =========================================================
+  // 共通ユーティリティ
+  // =========================================================
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function stripBom(s) {
+    return String(s || '').replace(/^\uFEFF/, '');
+  }
+
+  function cleanSingleLine(val) {
+    if (val === null || val === undefined) return '';
+    return String(val).replace(/\r\n|\r|\n/g, ' ').trim();
+  }
+
+  function isIgnoredName(name) {
+    const s = String(name || '').trim();
+    return !s || s.startsWith('_') || s.startsWith('#');
+  }
+
+  function normalizePrefCode(rawName) {
+    return String(rawName || '')
+      .trim()
+      .replace(/\.(json|xlsx|xls|csv)$/i, '')
+      .replace(/_dictionary$/i, '')
+      .toUpperCase();
+  }
+
+  function normalizeHeaderToKey(rawHeader) {
+    const trimmed = cleanSingleLine(rawHeader);
+    if (!trimmed) return { key: '', explicitArray: false, ignored: true };
+    if (isIgnoredName(trimmed)) return { key: trimmed, explicitArray: false, ignored: true };
+
+    let explicitArray = false;
+    let base = trimmed;
+    if (base.endsWith('[]')) {
+      explicitArray = true;
+      base = base.slice(0, -2).trim();
+    }
+    // 末尾の _1 / _2 / 1 / 2 サフィックスをまとめる（例: method_1, method_2, tags_1）
+    const suff = base.match(/^(.+?)(?:_(\d+))$/);
+    if (suff) {
+      base = suff[1].trim();
+      explicitArray = true;
+    }
+    return { key: base, explicitArray: explicitArray, ignored: false };
+  }
+
+  function splitArrayTokens(raw, mode) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return [];
+    if (mode === 'array_newline') {
+      const out = [];
+      s.split(/\r?\n/).forEach(line => {
+        const t = line.trim();
+        if (!t) return;
+        // 1行に複数URLがカンマ区切りで書かれていた場合も分割（URL内部のカンマは温存）
+        t.split(/[,、，]\s*(?=https?:\/\/)/i).forEach(part => {
+          const p = part.trim();
+          if (p) out.push(p);
+        });
+      });
+      return out;
+    }
+    return s.split(/[,、，\r\n]+/).map(v => v.trim()).filter(Boolean);
+  }
+
+  function parseOptionalBoolean(val) {
+    if (val === null || val === undefined || val === '') return { has: false, val: false, invalid: false };
+    if (typeof val === 'boolean') return { has: true, val: val, invalid: false };
+    const s = String(val).trim().toLowerCase();
+    if (!s) return { has: false, val: false, invalid: false };
+    if (['true', '1', 'yes', '可'].includes(s)) return { has: true, val: true, invalid: false };
+    if (['false', '0', 'no', '不可'].includes(s)) return { has: true, val: false, invalid: false };
+    return { has: false, val: false, invalid: true };
+  }
+
+  function isValidHttpUrl(s) {
+    return /^https?:\/\/\S+$/i.test(String(s || '').trim());
+  }
+
+  function showBanner(elId, type, text) {
+    const el = document.getElementById(elId);
+    if (!text) {
+      el.className = 'banner hidden';
+      el.textContent = '';
+      return;
+    }
+    el.className = 'banner ' + type;
+    el.textContent = text;
+  }
+
+  function triggerDownload(blob, fileName) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 500);
+  }
+
+  function formatBytes(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    return (Math.round((bytes / 1024) * 10) / 10) + ' KB';
+  }
+
+  function extractDriveFileId(input) {
+    const s = String(input || '').trim();
+    if (!s) return '';
+    // /d/{ID}
+    const m1 = s.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (m1) return m1[1];
+    // ?id={ID} or &id={ID}
+    const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (m2) return m2[1];
+    // 生のID
+    if (/^[a-zA-Z0-9_-]{15,}$/.test(s)) return s;
+    return '';
+  }
+
+  // =========================================================
+  // タブ切り替え
+  // =========================================================
+  const tabJ2X = document.getElementById('tabJ2X');
+  const tabX2J = document.getElementById('tabX2J');
+  const panelJ2X = document.getElementById('panelJ2X');
+  const panelX2J = document.getElementById('panelX2J');
+
+  function switchMainMode(mode) {
+    const isJ2X = (mode === 'j2x');
+    tabJ2X.classList.toggle('active', isJ2X);
+    tabX2J.classList.toggle('active', !isJ2X);
+    panelJ2X.classList.toggle('hidden', !isJ2X);
+    panelX2J.classList.toggle('hidden', isJ2X);
+  }
+  tabJ2X.addEventListener('click', () => switchMainMode('j2x'));
+  tabX2J.addEventListener('click', () => switchMainMode('x2j'));
+
+  function bindSrcTabs(containerId, panelMap) {
+    const container = document.getElementById(containerId);
+    container.querySelectorAll('.src-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const src = btn.getAttribute('data-src');
+        container.querySelectorAll('.src-tab').forEach(b => b.classList.toggle('active', b === btn));
+        Object.keys(panelMap).forEach(k => {
+          document.getElementById(panelMap[k]).classList.toggle('hidden', k !== src);
+        });
+      });
+    });
+  }
+  bindSrcTabs('j2xSrcTabs', { file: 'j2xSrcFile', drive: 'j2xSrcDrive', repo: 'j2xSrcRepo' });
+  bindSrcTabs('x2jSrcTabs', { file: 'x2jSrcFile', drive: 'x2jSrcDrive' });
+
+  // =========================================================
+  // Google Drive OAuth2（GIS）連携（両モード共通）
+  // =========================================================
+  function syncClientIdInputs() {
+    document.querySelectorAll('.js-client-id').forEach(inp => {
+      inp.value = state.drive.clientId;
+    });
+  }
+  syncClientIdInputs();
+
+  function updateDriveAuthUi() {
+    const loggedIn = isDriveLoggedIn();
+    ['j2xDriveStatus', 'x2jDriveStatus'].forEach(id => {
+      const el = document.getElementById(id);
+      if (loggedIn) {
+        el.textContent = 'Googleドライブ接続中';
+        el.className = 'status-pill ok';
+      } else if (state.drive.clientId) {
+        el.textContent = '未ログイン（ID設定済）';
+        el.className = 'status-pill warn';
+      } else {
+        el.textContent = '未設定';
+        el.className = 'status-pill';
+      }
+    });
+    document.querySelectorAll('.js-drive-logout').forEach(b => b.classList.toggle('hidden', !loggedIn));
+  }
+
+  function isDriveLoggedIn() {
+    return !!(state.drive.accessToken && Date.now() < state.drive.expiresAt - 30000);
+  }
+
+  document.querySelectorAll('.js-save-client-id').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const inp = btn.parentElement.querySelector('.js-client-id');
+      const val = (inp ? inp.value : '').trim();
+      state.drive.clientId = val;
+      localStorage.setItem(STORAGE_CLIENT_ID_KEY, val);
+      state.drive.tokenClient = null;
+      syncClientIdInputs();
+      updateDriveAuthUi();
+      alert(val ? 'OAuthクライアントIDをブラウザに保存しました。' : 'クライアントIDをクリアしました。');
+    });
+  });
+
+  function ensureDriveAccessToken(interactive = true) {
+    return new Promise((resolve, reject) => {
+      if (isDriveLoggedIn()) return resolve(state.drive.accessToken);
+      if (!state.drive.clientId) {
+        return reject(new Error('Google OAuthクライアントIDが未設定です。入力して「IDを保存」を押してください。'));
+      }
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        return reject(new Error('Googleログインライブラリ（GIS）の読み込みが完了していません。数秒待ってから再試行してください。'));
+      }
+      if (!state.drive.tokenClient) {
+        state.drive.tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: state.drive.clientId,
+          scope: DRIVE_SCOPE,
+          callback: () => {}
+        });
+      }
+      state.drive.tokenClient.callback = (resp) => {
+        if (resp && resp.error) {
+          return reject(new Error('Google認証エラー: ' + resp.error));
+        }
+        state.drive.accessToken = resp.access_token;
+        state.drive.expiresAt = Date.now() + (Number(resp.expires_in || 3600) * 1000);
+        updateDriveAuthUi();
+        resolve(state.drive.accessToken);
+      };
+      state.drive.tokenClient.requestAccessToken({ prompt: interactive ? 'select_account' : '' });
+    });
+  }
+
+  document.querySelectorAll('.js-drive-login').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      try {
+        await ensureDriveAccessToken(true);
+      } catch (err) {
+        alert(err.message || String(err));
+      }
+    });
+  });
+
+  document.querySelectorAll('.js-drive-logout').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (state.drive.accessToken && window.google && google.accounts && google.accounts.oauth2) {
+        try { google.accounts.oauth2.revoke(state.drive.accessToken, () => {}); } catch (e) {}
+      }
+      state.drive.accessToken = '';
+      state.drive.expiresAt = 0;
+      updateDriveAuthUi();
+    });
+  });
+
+  async function driveApiJson(url) {
+    const token = await ensureDriveAccessToken(true);
+    const res = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error('Drive API エラー (' + res.status + '): ' + (txt.slice(0, 160) || res.statusText));
+    }
+    return res.json();
+  }
+
+  async function driveApiArrayBuffer(url) {
+    const token = await ensureDriveAccessToken(true);
+    const res = await fetch(url, {
+      headers: { Authorization: 'Bearer ' + token }
+    });
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error('Drive ダウンロードエラー (' + res.status + '): ' + (txt.slice(0, 160) || res.statusText));
+    }
+    return res.arrayBuffer();
+  }
+
+  async function driveApiText(url) {
+    const buf = await driveApiArrayBuffer(url);
+    return new TextDecoder('utf-8').decode(buf);
+  }
+
+  updateDriveAuthUi();
+
+  // =========================================================
+  // モード1: JSON → XLSX ロジック
+  // =========================================================
+  function ingestDictionaryJsonText(fileName, rawText) {
+    const parsed = JSON.parse(stripBom(rawText));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(fileName + ': ルートが { "スポット名": { ... } } 形式のオブジェクトではありません。');
+    }
+    const prefCode = normalizePrefCode(fileName) || 'SHEET';
+    const spotNames = Object.keys(parsed);
+    const keySet = new Set();
+    let methodCount = 0;
+
+    spotNames.forEach(nm => {
+      const obj = parsed[nm];
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+      Object.keys(obj).forEach(k => {
+        if (k !== 'name') keySet.add(k);
+      });
+      const mVal = obj.method !== undefined ? obj.method : obj.methods;
+      if ((Array.isArray(mVal) && mVal.length > 0) || (typeof mVal === 'string' && mVal.trim() !== '')) {
+        methodCount++;
+      }
+    });
+
+    state.j2xMap[prefCode] = {
+      prefCode,
+      fileName,
+      dictObj: parsed,
+      keys: Array.from(keySet),
+      count: spotNames.length,
+      methodCount
+    };
+  }
+
+  function renderJ2XList() {
+    const prefs = Object.keys(state.j2xMap).sort();
+    const card = document.getElementById('j2xResultCard');
+    const grid = document.getElementById('j2xSheetGrid');
+    if (prefs.length === 0) {
+      card.classList.add('hidden');
+      grid.innerHTML = '';
+      return;
+    }
+    card.classList.remove('hidden');
+    grid.innerHTML = prefs.map(pref => {
+      const it = state.j2xMap[pref];
+      const extraKeys = it.keys.filter(k => !STANDARD_KEYS.includes(k));
+      const chips = it.keys.map(k => {
+        const cls = extraKeys.includes(k) ? 'chip new' : 'chip';
+        return '<span class="' + cls + '">' + escHtml(k) + '</span>';
+      }).join('');
+      return '<div class="sheet-card">' +
+        '<h3><span>' + escHtml(pref) + '</span><button type="button" class="btn btn-outline btn-sm js-remove-j2x" data-pref="' + escHtml(pref) + '">削除</button></h3>' +
+        '<div class="sub">元ファイル: ' + escHtml(it.fileName) + '<br>スポット数: <strong>' + it.count + '件</strong> / method入力: ' + it.methodCount + '件</div>' +
+        '<div class="chip-wrap">' + chips + '</div>' +
+      '</div>';
+    }).join('');
+
+    grid.querySelectorAll('.js-remove-j2x').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const pref = btn.getAttribute('data-pref');
+        delete state.j2xMap[pref];
+        renderJ2XList();
+      });
+    });
+  }
+
+  async function handleJ2XFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const errors = [];
+    let okCount = 0;
+
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        ingestDictionaryJsonText(file.name, text);
+        okCount++;
+      } catch (err) {
+        errors.push(file.name + ': ' + (err.message || String(err)));
+      }
+    }
+    renderJ2XList();
+    if (errors.length) {
+      showBanner('j2xMessage', okCount > 0 ? 'warn' : 'err',
+        okCount + '件読み込み、' + errors.length + '件エラー:\n' + errors.join('\n'));
+    } else {
+      showBanner('j2xMessage', 'ok', okCount + '件のJSONを読み込みました（現在合計 ' + Object.keys(state.j2xMap).length + ' シート）。');
+    }
+  }
+
+  // ローカルドロップ＆選択（JSON -> XLSX）
+  const j2xDropzone = document.getElementById('j2xDropzone');
+  const j2xFileInput = document.getElementById('j2xFileInput');
+  j2xDropzone.addEventListener('click', () => j2xFileInput.click());
+  j2xFileInput.addEventListener('change', e => {
+    handleJ2XFiles(e.target.files);
+    j2xFileInput.value = '';
+  });
+  j2xDropzone.addEventListener('dragover', e => { e.preventDefault(); j2xDropzone.classList.add('dragover'); });
+  j2xDropzone.addEventListener('dragleave', () => j2xDropzone.classList.remove('dragover'));
+  j2xDropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    j2xDropzone.classList.remove('dragover');
+    handleJ2XFiles(e.dataTransfer.files);
+  });
+
+  // Googleドライブから JSON 検索＆読込
+  let j2xDriveResultsCache = [];
+  document.getElementById('j2xDriveSearchBtn').addEventListener('click', async () => {
+    const kw = document.getElementById('j2xDriveQuery').value.trim().replace(/'/g, "\\'");
+    const listEl = document.getElementById('j2xDriveList');
+    const actEl = document.getElementById('j2xDriveActions');
+    showBanner('j2xMessage', 'info', 'Googleドライブを検索中…');
+    try {
+      const qParts = ["trashed = false", "mimeType != 'application/vnd.google-apps.folder'"];
+      if (kw) qParts.push("name contains '" + kw + "'");
+      const url = 'https://www.googleapis.com/drive/v3/files?pageSize=50&orderBy=modifiedTime%20desc&fields=files(id,name,mimeType,modifiedTime,size)&q=' + encodeURIComponent(qParts.join(' and '));
+      const data = await driveApiJson(url);
+      const files = (data.files || []).filter(f => /\.json$/i.test(f.name) || f.mimeType === 'application/json');
+      j2xDriveResultsCache = files;
+
+      if (!files.length) {
+        listEl.classList.add('hidden');
+        actEl.classList.add('hidden');
+        showBanner('j2xMessage', 'warn', '該当するJSONファイルが見つかりませんでした。キーワードを変えて再検索してください。');
+        return;
+      }
+      listEl.innerHTML = files.map((f, idx) => {
+        const dt = f.modifiedTime ? f.modifiedTime.slice(0, 16).replace('T', ' ') : '';
+        const sz = f.size ? formatBytes(Number(f.size)) : '';
+        const isMainDict = /^[A-Z0-9_-]+_dictionary\.json$/i.test(f.name);
+        return '<div class="drive-item">' +
+          '<label><input type="checkbox" class="js-j2x-drive-chk" data-idx="' + idx + '"' + (isMainDict ? ' checked' : '') + '>' +
+          '<span class="fname">' + escHtml(f.name) + '</span></label>' +
+          '<span class="fmeta">' + escHtml(sz + (dt ? ' / ' + dt : '')) + '</span>' +
+        '</div>';
+      }).join('');
+      listEl.classList.remove('hidden');
+      actEl.classList.remove('hidden');
+      showBanner('j2xMessage', 'ok', files.length + '件のJSONが見つかりました。読み込むファイルにチェックを入れてボタンを押してください。');
+    } catch (err) {
+      showBanner('j2xMessage', 'err', err.message || String(err));
+    }
+  });
+
+  document.getElementById('j2xDriveCheckAll').addEventListener('change', e => {
+    document.querySelectorAll('.js-j2x-drive-chk').forEach(c => { c.checked = e.target.checked; });
+  });
+
+  document.getElementById('j2xDriveLoadSelectedBtn').addEventListener('click', async () => {
+    const chks = Array.from(document.querySelectorAll('.js-j2x-drive-chk:checked'));
+    if (!chks.length) {
+      showBanner('j2xMessage', 'warn', 'ファイルが選択されていません。');
+      return;
+    }
+    showBanner('j2xMessage', 'info', chks.length + '件をGoogleドライブから読み込み中…');
+    const errors = [];
+    let okCount = 0;
+    for (const c of chks) {
+      const f = j2xDriveResultsCache[Number(c.getAttribute('data-idx'))];
+      if (!f) continue;
+      try {
+        const txt = await driveApiText('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(f.id) + '?alt=media');
+        ingestDictionaryJsonText(f.name, txt);
+        okCount++;
+      } catch (err) {
+        errors.push(f.name + ': ' + (err.message || String(err)));
+      }
+    }
+    renderJ2XList();
+    if (errors.length) {
+      showBanner('j2xMessage', okCount > 0 ? 'warn' : 'err', okCount + '件読込 / ' + errors.length + '件エラー:\n' + errors.join('\n'));
+    } else {
+      showBanner('j2xMessage', 'ok', 'Googleドライブから ' + okCount + '件のJSONを読み込みました。');
+    }
+  });
+
+  // リポジトリ相対パス（../KANTO/*_dictionary.json）から一括読込
+  document.getElementById('btnLoadFromRepo').addEventListener('click', async () => {
+    const base = document.getElementById('repoBasePath').value.trim().replace(/\/+$/, '');
+    const prefs = document.getElementById('repoPrefList').value.split(/[,、\s]+/).map(s => s.trim().toUpperCase()).filter(Boolean);
+    if (!prefs.length) return;
+    showBanner('j2xMessage', 'info', prefs.length + '県分のJSONをリポジトリから読み込み中…');
+    const errors = [];
+    let okCount = 0;
+
+    for (const pref of prefs) {
+      const fileName = pref + '_dictionary.json';
+      const url = base + '/' + fileName + '?t=' + Date.now();
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const txt = await res.text();
+        ingestDictionaryJsonText(fileName, txt);
+        okCount++;
+      } catch (err) {
+        errors.push(fileName + ': ' + (err.message || String(err)));
+      }
+    }
+    renderJ2XList();
+    if (errors.length) {
+      showBanner('j2xMessage', okCount > 0 ? 'warn' : 'err',
+        okCount + '件読込 / ' + errors.length + '件失敗（ローカル file:// で開いている場合はCORS制限のためファイル選択またはGitHub Pages上でご利用ください）:\n' + errors.join('\n'));
+    } else {
+      showBanner('j2xMessage', 'ok', 'リポジトリから ' + okCount + '県分のJSONを一括読み込みしました。');
+    }
+  });
+
+  document.getElementById('btnJ2XClear').addEventListener('click', () => {
+    state.j2xMap = {};
+    renderJ2XList();
+    showBanner('j2xMessage', '', '');
+  });
+
+  // 1冊の .xlsx として書き出し
+  function formatJsonValueForCell(key, val) {
+    if (val === null || val === undefined) return '';
+    if (Array.isArray(val)) {
+      const sep = DEFAULT_ARRAY_NEWLINE_KEYS.has(key) ? '\n' : ', ';
+      return val.map(v => String(v == null ? '' : v).trim()).filter(Boolean).join(sep);
+    }
+    if (typeof val === 'boolean') return val ? 'true' : 'false';
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  }
+
+  document.getElementById('btnDownloadXlsx').addEventListener('click', () => {
+    const prefs = Object.keys(state.j2xMap).sort();
+    if (!prefs.length) return;
+
+    const ensureMethod = document.getElementById('optEnsureMethod').checked;
+    const addMemo = document.getElementById('optAddMemoCol').checked;
+    const wb = XLSX.utils.book_new();
+
+    prefs.forEach(pref => {
+      const item = state.j2xMap[pref];
+      const dictObj = item.dictObj;
+      const spotNames = Object.keys(dictObj);
+
+      // ヘッダー構築: name + 標準列（存在する列＋method） + JSON固有の追加列（自動対応） + 任意 _memo
+      const presentKeys = new Set();
+      spotNames.forEach(nm => {
+        const obj = dictObj[nm];
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        Object.keys(obj).forEach(k => { if (k !== 'name') presentKeys.add(k); });
+      });
+
+      const headers = ['name'];
+      STANDARD_KEYS.forEach(k => {
+        if (k === 'method') {
+          if (ensureMethod || presentKeys.has('method')) headers.push('method');
+        } else if (presentKeys.has(k)) {
+          headers.push(k);
+        } else if (['fishingCooperative', 'alternateName', 'regionalName', 'waterName', 'addressRegion', 'addressLocality', 'description', 'url', 'sns'].includes(k)) {
+          headers.push(k);
+        }
+      });
+      // JSON側にある未知のカスタムキーもそのまま末尾へ自動追加
+      presentKeys.forEach(k => {
+        if (!headers.includes(k)) headers.push(k);
+      });
+      if (addMemo && !headers.includes('_memo')) headers.push('_memo');
+
+      const aoa = [headers];
+      spotNames.forEach(nm => {
+        const obj = dictObj[nm];
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return;
+        const row = headers.map(h => {
+          if (h === 'name') return nm;
+          return formatJsonValueForCell(h, obj[h]);
+        });
+        aoa.push(row);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      // 列幅を見やすく調整
+      const widthMap = {
+        name: 24, fishingCooperative: 22, alternateName: 22,
+        regionalName: 12, waterName: 14, addressRegion: 10,
+        addressLocality: 14, description: 60, url: 30, sns: 36,
+        method: 34, _memo: 28
+      };
+      ws['!cols'] = headers.map(h => ({ wch: widthMap[h] || 20 }));
+
+      // Excelシート名上限31文字対策
+      const sheetName = pref.slice(0, 31);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+    });
+
+    let outName = document.getElementById('xlsxOutName').value.trim() || 'dictionary.xlsx';
+    if (!/\.xlsx$/i.test(outName)) outName += '.xlsx';
+    const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    triggerDownload(
+      new Blob([wbout], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+      outName
+    );
+    showBanner('j2xMessage', 'ok', outName + '（' + prefs.length + 'シート: ' + prefs.join(' / ') + '）をダウンロードしました。');
+  });
+
+  // =========================================================
+  // モード2: XLSX → JSON ロジック（動的列自動対応）
+  // =========================================================
+  function parseWorkbookToRawSheets(wb, sourceLabel) {
+    const loaded = [];
+    wb.SheetNames.forEach(sheetName => {
+      if (isIgnoredName(sheetName)) return;
+      const ws = wb.Sheets[sheetName];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+      if (!rows.length) return;
+      // 1行目に name 列があるシートのみ対象
+      const headerRow = rows[0] || [];
+      const hasNameCol = headerRow.some(h => cleanSingleLine(h) === 'name');
+      if (!hasNameCol) return;
+      const prefCode = normalizePrefCode(sheetName);
+      loaded.push({ sheetName, prefCode, rawRows: rows, sourceLabel });
+    });
+    return loaded;
+  }
+
+  function detectColumnsAcrossSheets(rawSheets) {
+    const colMap = new Map();
+    rawSheets.forEach(sh => {
+      const headers = sh.rawRows[0] || [];
+      const perSheetCount = {};
+      headers.forEach(rawH => {
+        const trimmed = cleanSingleLine(rawH);
+        if (!trimmed) return;
+        const norm = normalizeHeaderToKey(trimmed);
+        const key = norm.key;
+        if (!key || key === 'name') return;
+
+        perSheetCount[key] = (perSheetCount[key] || 0) + 1;
+
+        if (!colMap.has(key)) {
+          colMap.set(key, {
+            key,
+            rawHeaders: new Set([trimmed]),
+            maxColsPerSheet: 1,
+            explicitArray: norm.explicitArray,
+            isIgnored: norm.ignored,
+            isStandard: STANDARD_KEYS.includes(key)
+          });
+        } else {
+          const info = colMap.get(key);
+          info.rawHeaders.add(trimmed);
+          if (norm.explicitArray) info.explicitArray = true;
+        }
+      });
+      Object.keys(perSheetCount).forEach(k => {
+        const info = colMap.get(k);
+        if (info && perSheetCount[k] > info.maxColsPerSheet) {
+          info.maxColsPerSheet = perSheetCount[k];
+        }
+      });
+    });
+
+    // 標準順 → 追加列登場順 → 管理除外列 の順に整列
+    const all = Array.from(colMap.values()).map(info => {
+      let defaultType = 'string';
+      if (info.isIgnored) {
+        defaultType = 'ignore';
+      } else if (DEFAULT_ARRAY_NEWLINE_KEYS.has(info.key)) {
+        defaultType = 'array_newline';
+      } else if (DEFAULT_ARRAY_COMMA_KEYS.has(info.key) || info.explicitArray || info.maxColsPerSheet > 1) {
+        defaultType = 'array_comma';
+      }
+      return {
+        key: info.key,
+        rawHeaders: Array.from(info.rawHeaders),
+        colCount: info.maxColsPerSheet,
+        isStandard: info.isStandard,
+        isIgnored: info.isIgnored,
+        defaultType
+      };
+    });
+
+    all.sort((a, b) => {
+      if (a.isIgnored !== b.isIgnored) return a.isIgnored ? 1 : -1;
+      const ia = STANDARD_KEYS.indexOf(a.key);
+      const ib = STANDARD_KEYS.indexOf(b.key);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+    return all;
+  }
+
+  function getEffectiveColType(colInfo) {
+    const ov = state.colTypeOverrides[colInfo.key];
+    if (ov && ov !== 'auto') return ov;
+    return colInfo.defaultType;
+  }
+
+  function renderColumnTable() {
+    const card = document.getElementById('x2jColCard');
+    const tbody = document.getElementById('x2jColTableBody');
+    if (!state.x2jColumns.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+
+    const typeLabels = {
+      string: '文字列',
+      array_comma: '配列（カンマ/読点区切り）',
+      array_newline: '配列（改行区切り）',
+      boolean: '真偽値（true/false）',
+      number: '数値',
+      ignore: '出力除外'
+    };
+
+    tbody.innerHTML = state.x2jColumns.map(col => {
+      const current = state.colTypeOverrides[col.key] || 'auto';
+      const badge = col.isIgnored
+        ? '<span class="chip skip">管理列（自動除外）</span>'
+        : (col.isStandard ? '<span class="chip">標準列</span>' : '<span class="chip new">新規追加列（自動対応）</span>');
+      const headerDesc = col.rawHeaders.join(', ') + (col.colCount > 1 ? '（' + col.colCount + '列統合）' : '');
+
+      return '<tr>' +
+        '<td><strong>' + escHtml(col.key) + '</strong></td>' +
+        '<td>' + escHtml(headerDesc) + '</td>' +
+        '<td>' + badge + '</td>' +
+        '<td><select class="js-col-type-sel" data-key="' + escHtml(col.key) + '">' +
+          '<option value="auto"' + (current === 'auto' ? ' selected' : '') + '>自動（' + escHtml(typeLabels[col.defaultType] || col.defaultType) + '）</option>' +
+          '<option value="string"' + (current === 'string' ? ' selected' : '') + '>文字列</option>' +
+          '<option value="array_comma"' + (current === 'array_comma' ? ' selected' : '') + '>配列（カンマ/読点区切り）</option>' +
+          '<option value="array_newline"' + (current === 'array_newline' ? ' selected' : '') + '>配列（改行区切り）</option>' +
+          '<option value="boolean"' + (current === 'boolean' ? ' selected' : '') + '>真偽値（true / false）</option>' +
+          '<option value="number"' + (current === 'number' ? ' selected' : '') + '>数値</option>' +
+          '<option value="ignore"' + (current === 'ignore' ? ' selected' : '') + '>出力除外</option>' +
+        '</select></td>' +
+      '</tr>';
+    }).join('');
+
+    tbody.querySelectorAll('.js-col-type-sel').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const key = sel.getAttribute('data-key');
+        const val = sel.value;
+        if (val === 'auto') delete state.colTypeOverrides[key];
+        else state.colTypeOverrides[key] = val;
+        saveColTypes();
+        rebuildAllJsonOutputs();
+      });
+    });
+  }
+
+  function convertSheetRowsToDict(rawSheet) {
+    const rows = rawSheet.rawRows;
+    const headers = rows[0] || [];
+    const errors = [];
+    const warnings = [];
+
+    // ヘッダーをキーごとにグルーピング
+    let nameColIdx = -1;
+    const colGroups = {};
+    const orderedKeys = [];
+    const colInfoByKey = {};
+    state.x2jColumns.forEach(c => { colInfoByKey[c.key] = c; });
+
+    headers.forEach((rawH, idx) => {
+      const trimmed = cleanSingleLine(rawH);
+      if (!trimmed) return;
+      if (trimmed === 'name') {
+        if (nameColIdx === -1) nameColIdx = idx;
+        return;
+      }
+      const norm = normalizeHeaderToKey(trimmed);
+      if (!norm.key) return;
+      const info = colInfoByKey[norm.key];
+      const effType = info ? getEffectiveColType(info) : (norm.ignored ? 'ignore' : 'string');
+      if (effType === 'ignore') return;
+
+      if (!colGroups[norm.key]) {
+        colGroups[norm.key] = { key: norm.key, type: effType, indices: [] };
+        orderedKeys.push(norm.key);
+      }
+      colGroups[norm.key].indices.push(idx);
+    });
+
+    // 標準順 → 追加列順にキー出力順を整列
+    orderedKeys.sort((a, b) => {
+      const ia = STANDARD_KEYS.indexOf(a);
+      const ib = STANDARD_KEYS.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return 0;
+    });
+
+    if (nameColIdx === -1) {
+      errors.push('1行目に「name」列が見つかりません。');
+      return { dictObj: {}, count: 0, methodCount: 0, errors, warnings };
+    }
+
+    const dictObj = {};
+    const seenNames = {};
+    let count = 0;
+    let methodCount = 0;
+
+    for (let r = 1; r < rows.length; r++) {
+      const row = rows[r] || [];
+      const rowNum = r + 1;
+      const rawName = row[nameColIdx];
+      const spotName = cleanSingleLine(rawName);
+      if (!spotName) continue;
+
+      if (typeof rawName === 'string' && rawName !== rawName.trim()) {
+        warnings.push('行' + rowNum + '「' + spotName + '」: 名前の前後空白を除去しました。');
+      }
+      if (seenNames[spotName]) {
+        errors.push('行' + rowNum + '「' + spotName + '」: スポット名が重複しています（初出: 行' + seenNames[spotName] + '）。');
+        continue;
+      }
+      seenNames[spotName] = rowNum;
+      count++;
+
+      const entry = {};
+      orderedKeys.forEach(key => {
+        const grp = colGroups[key];
+        const type = grp.type;
+
+        if (type === 'array_comma' || type === 'array_newline') {
+          let explicitEmpty = false;
+          const items = [];
+          const seenTok = new Set();
+          grp.indices.forEach(ci => {
+            const v = row[ci];
+            if (v === null || v === undefined) return;
+            const str = String(v).trim();
+            if (!str) return;
+            if (str === '[]') {
+              explicitEmpty = true;
+              return;
+            }
+            splitArrayTokens(str, type).forEach(tok => {
+              if (!tok || seenTok.has(tok)) return;
+              seenTok.add(tok);
+              items.push(tok);
+            });
+          });
+          if (URL_CHECK_KEYS.has(key)) {
+            items.forEach(u => {
+              if (!isValidHttpUrl(u)) {
+                errors.push('行' + rowNum + '「' + spotName + '」: ' + key + ' のURL形式が不正です（"' + u + '"）。');
+              }
+            });
+          }
+          if (items.length > 0) {
+            entry[key] = items;
+            if (key === 'method' || key === 'methods') methodCount++;
+          } else if (explicitEmpty) {
+            entry[key] = [];
+            if (key === 'method' || key === 'methods') methodCount++;
+          }
+          return;
+        }
+
+        // 単一列
+        const cellVal = row[grp.indices[0]];
+        if (type === 'boolean') {
+          const b = parseOptionalBoolean(cellVal);
+          if (b.invalid) {
+            errors.push('行' + rowNum + '「' + spotName + '」: ' + key + ' は true / false で指定してください（"' + cellVal + '"）。');
+          } else if (b.has) {
+            entry[key] = b.val;
+          }
+          return;
+        }
+
+        if (type === 'number') {
+          const s = cleanSingleLine(cellVal);
+          if (!s) return;
+          const num = Number(s);
+          if (!Number.isFinite(num)) {
+            errors.push('行' + rowNum + '「' + spotName + '」: ' + key + ' が数値ではありません（"' + s + '"）。');
+          } else {
+            entry[key] = num;
+          }
+          return;
+        }
+
+        const strVal = cleanSingleLine(cellVal);
+        if (!strVal) return;
+        if (URL_CHECK_KEYS.has(key) && !isValidHttpUrl(strVal)) {
+          errors.push('行' + rowNum + '「' + spotName + '」: ' + key + ' のURL形式が不正です（"' + strVal + '"）。');
+        }
+        entry[key] = strVal;
+      });
+
+      if (!entry.description) {
+        warnings.push('行' + rowNum + '「' + spotName + '」: description が空欄です。');
+      }
+      dictObj[spotName] = entry;
+    }
+
+    if (count === 0) {
+      errors.push('有効なスポット行が0件です。');
+    }
+    return { dictObj, count, methodCount, errors, warnings };
+  }
+
+  function rebuildAllJsonOutputs() {
+    const indent = Number(document.getElementById('jsonIndentSelect').value || 2);
+    const indentArg = indent > 0 ? indent : undefined;
+
+    state.x2jResults = state.x2jRawSheets.map(sh => {
+      const res = convertSheetRowsToDict(sh);
+      const jsonStr = JSON.stringify(res.dictObj, null, indentArg);
+      const byteSize = new Blob([jsonStr]).size;
+      return {
+        sheetName: sh.sheetName,
+        prefCode: sh.prefCode,
+        fileName: sh.prefCode + '_dictionary.json',
+        dictObj: res.dictObj,
+        jsonStr,
+        byteSize,
+        count: res.count,
+        methodCount: res.methodCount,
+        errors: res.errors,
+        warnings: res.warnings
+      };
+    });
+
+    renderX2JResults();
+  }
+
+  function renderX2JResults() {
+    const card = document.getElementById('x2jResultCard');
+    const grid = document.getElementById('x2jSheetGrid');
+    const zipBtn = document.getElementById('btnDownloadAllZip');
+
+    if (!state.x2jResults.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+
+    const totalErrors = state.x2jResults.reduce((acc, r) => acc + r.errors.length, 0);
+    zipBtn.disabled = (totalErrors > 0);
+
+    grid.innerHTML = state.x2jResults.map((r, idx) => {
+      const badgeCls = r.errors.length > 0 ? 'err' : (r.warnings.length > 0 ? 'warn' : 'ok');
+      const badgeTxt = r.errors.length > 0 ? 'エラー ' + r.errors.length + '件' : (r.warnings.length > 0 ? '注意 ' + r.warnings.length + '件' : 'OK');
+      const errHtml = r.errors.length
+        ? '<ul class="msg-list err">' + r.errors.slice(0, 5).map(e => '<li>' + escHtml(e) + '</li>').join('') + (r.errors.length > 5 ? '<li>…ほか' + (r.errors.length - 5) + '件</li>' : '') + '</ul>'
+        : '';
+      const warnHtml = r.warnings.length
+        ? '<ul class="msg-list warn">' + r.warnings.slice(0, 4).map(w => '<li>' + escHtml(w) + '</li>').join('') + (r.warnings.length > 4 ? '<li>…ほか' + (r.warnings.length - 4) + '件</li>' : '') + '</ul>'
+        : '';
+
+      return '<div class="sheet-card">' +
+        '<h3><span>' + escHtml(r.fileName) + '</span><span class="status-pill ' + badgeCls + '">' + badgeTxt + '</span></h3>' +
+        '<div class="sub">シート: ' + escHtml(r.sheetName) + ' / <strong>' + r.count + '件</strong> / method入力: ' + r.methodCount + '件 / ' + formatBytes(r.byteSize) + '</div>' +
+        errHtml + warnHtml +
+        '<div class="row mt-8">' +
+          '<button type="button" class="btn btn-primary btn-sm js-dl-single-json" data-idx="' + idx + '"' + (r.errors.length ? ' disabled' : '') + '>📥 JSON保存</button>' +
+          '<button type="button" class="btn btn-outline btn-sm js-preview-json" data-idx="' + idx + '">👀 プレビュー</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    grid.querySelectorAll('.js-dl-single-json').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = state.x2jResults[Number(btn.getAttribute('data-idx'))];
+        if (!r || r.errors.length) return;
+        triggerDownload(new Blob([r.jsonStr], { type: 'application/json;charset=utf-8' }), r.fileName);
+      });
+    });
+
+    grid.querySelectorAll('.js-preview-json').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = state.x2jResults[Number(btn.getAttribute('data-idx'))];
+        if (!r) return;
+        const box = document.getElementById('x2jPreviewBox');
+        document.getElementById('x2jPreviewTitle').textContent = r.fileName + '（先頭プレビュー / ' + formatBytes(r.byteSize) + '）';
+        document.getElementById('x2jPreviewCode').textContent = r.jsonStr.length > 15000
+          ? r.jsonStr.slice(0, 15000) + '\n\n...（長いため省略しました。全文はダウンロードでご確認ください）'
+          : r.jsonStr;
+        box.classList.remove('hidden');
+        box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+  }
+
+  function applyLoadedWorkbook(wb, sourceLabel) {
+    const sheets = parseWorkbookToRawSheets(wb, sourceLabel);
+    if (!sheets.length) {
+      showBanner('x2jMessage', 'err', sourceLabel + ': 1行目に「name」列を持つ有効なシートが見つかりませんでした。');
+      return;
+    }
+    state.x2jRawSheets = sheets;
+    state.x2jColumns = detectColumnsAcrossSheets(sheets);
+    renderColumnTable();
+    rebuildAllJsonOutputs();
+    showBanner('x2jMessage', 'ok', sourceLabel + ' から ' + sheets.length + 'シート（' + sheets.map(s => s.sheetName).join(' / ') + '）を読み込みました。');
+  }
+
+  async function handleX2JFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const mergedSheets = [];
+    const errors = [];
+
+    for (const file of files) {
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const sheets = parseWorkbookToRawSheets(wb, file.name);
+        if (!sheets.length) {
+          errors.push(file.name + ': 有効なシート（1行目にname列）がありません。');
+        } else {
+          // CSVの場合はファイル名を県コードに使う
+          if (/\.csv$/i.test(file.name) && sheets.length === 1) {
+            sheets[0].sheetName = file.name;
+            sheets[0].prefCode = normalizePrefCode(file.name);
+          }
+          sheets.forEach(s => mergedSheets.push(s));
+        }
+      } catch (err) {
+        errors.push(file.name + ': ' + (err.message || String(err)));
+      }
+    }
+
+    if (!mergedSheets.length) {
+      showBanner('x2jMessage', 'err', errors.join('\n') || '読み込みに失敗しました。');
+      return;
+    }
+    state.x2jRawSheets = mergedSheets;
+    state.x2jColumns = detectColumnsAcrossSheets(mergedSheets);
+    renderColumnTable();
+    rebuildAllJsonOutputs();
+    showBanner('x2jMessage', errors.length ? 'warn' : 'ok',
+      mergedSheets.length + 'シート（' + mergedSheets.map(s => s.prefCode).join(' / ') + '）を読み込みました。' +
+      (errors.length ? '\n一部エラー:\n' + errors.join('\n') : ''));
+  }
+
+  // ローカルドロップ＆選択（XLSX -> JSON）
+  const x2jDropzone = document.getElementById('x2jDropzone');
+  const x2jFileInput = document.getElementById('x2jFileInput');
+  x2jDropzone.addEventListener('click', () => x2jFileInput.click());
+  x2jFileInput.addEventListener('change', e => {
+    handleX2JFiles(e.target.files);
+    x2jFileInput.value = '';
+  });
+  x2jDropzone.addEventListener('dragover', e => { e.preventDefault(); x2jDropzone.classList.add('dragover'); });
+  x2jDropzone.addEventListener('dragleave', () => x2jDropzone.classList.remove('dragover'));
+  x2jDropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    x2jDropzone.classList.remove('dragover');
+    handleX2JFiles(e.dataTransfer.files);
+  });
+
+  // Googleドライブからスプレッドシート / .xlsx を直接ロード
+  async function loadSpreadsheetOrXlsxFromDrive(fileId, fileName, mimeType) {
+    showBanner('x2jMessage', 'info', 'Googleドライブから「' + (fileName || fileId) + '」を取得中…');
+    let metaMime = mimeType || '';
+    let metaName = fileName || fileId;
+    if (!metaMime) {
+      const meta = await driveApiJson('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?fields=id,name,mimeType');
+      metaMime = meta.mimeType || '';
+      metaName = meta.name || metaName;
+    }
+
+    let buf;
+    if (metaMime === 'application/vnd.google-apps.spreadsheet') {
+      const exportMime = encodeURIComponent('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      buf = await driveApiArrayBuffer('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '/export?mimeType=' + exportMime);
+    } else {
+      buf = await driveApiArrayBuffer('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(fileId) + '?alt=media');
+    }
+
+    const wb = XLSX.read(buf, { type: 'array' });
+    applyLoadedWorkbook(wb, metaName);
+  }
+
+  // URL / ID 直接読込（OAuth接続時は全シート直読、未接続時はエクスポートリンク案内）
+  document.getElementById('x2jDriveUrlLoadBtn').addEventListener('click', async () => {
+    const raw = document.getElementById('x2jDriveUrlInput').value.trim();
+    const fb = document.getElementById('x2jUrlFallbackBox');
+    fb.classList.add('hidden');
+    fb.innerHTML = '';
+
+    const fileId = extractDriveFileId(raw);
+    if (!fileId) {
+      showBanner('x2jMessage', 'err', '有効なGoogleドライブ／スプレッドシートのURLまたはIDを入力してください。');
+      return;
+    }
+
+    if (state.drive.clientId) {
+      try {
+        await loadSpreadsheetOrXlsxFromDrive(fileId, '', '');
+        return;
+      } catch (err) {
+        showBanner('x2jMessage', 'err', err.message || String(err));
+      }
+    }
+
+    // 未ログイン／クライアントID未設定時: 直接DLリンクを提示（ブラウザCORS制限回避の最短導線）
+    const isSheetUrl = /docs\.google\.com\/spreadsheets/i.test(raw);
+    const dlUrl = isSheetUrl
+      ? 'https://docs.google.com/spreadsheets/d/' + encodeURIComponent(fileId) + '/export?format=xlsx'
+      : 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(fileId);
+    showBanner('x2jMessage', 'warn',
+      'Google OAuthクライアントIDが未設定のため、ブラウザのセキュリティ制限（CORS）により直接取得できません。\n' +
+      'クライアントIDを設定してログインするか、下のワンクリックリンクから .xlsx を落として「📁 ファイルから」へドロップしてください。');
+    fb.innerHTML = '<a class="btn btn-soft btn-sm" href="' + dlUrl + '" target="_blank" rel="noopener">⬇️ このファイルを .xlsx としてダウンロード</a>';
+    fb.classList.remove('hidden');
+  });
+
+  // ドライブ内のスプレッドシート / .xlsx 検索
+  let x2jDriveResultsCache = [];
+  document.getElementById('x2jDriveSearchBtn').addEventListener('click', async () => {
+    const kw = document.getElementById('x2jDriveQuery').value.trim().replace(/'/g, "\\'");
+    const listEl = document.getElementById('x2jDriveList');
+    showBanner('x2jMessage', 'info', 'Googleドライブを検索中…');
+    try {
+      const mimeFilter = "(mimeType = 'application/vnd.google-apps.spreadsheet' or mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')";
+      const qParts = ['trashed = false', mimeFilter];
+      if (kw) qParts.push("name contains '" + kw + "'");
+      const url = 'https://www.googleapis.com/drive/v3/files?pageSize=40&orderBy=modifiedTime%20desc&fields=files(id,name,mimeType,modifiedTime)&q=' + encodeURIComponent(qParts.join(' and '));
+      const data = await driveApiJson(url);
+      const files = data.files || [];
+      x2jDriveResultsCache = files;
+
+      if (!files.length) {
+        listEl.classList.add('hidden');
+        showBanner('x2jMessage', 'warn', '該当するスプレッドシート／.xlsx が見つかりませんでした。');
+        return;
+      }
+      listEl.innerHTML = files.map((f, idx) => {
+        const isSheet = f.mimeType === 'application/vnd.google-apps.spreadsheet';
+        const kind = isSheet ? 'Googleスプレッドシート' : '.xlsx';
+        const dt = f.modifiedTime ? f.modifiedTime.slice(0, 16).replace('T', ' ') : '';
+        return '<div class="drive-item">' +
+          '<div style="min-width:0;flex:1;"><div class="fname">' + escHtml(f.name) + '</div>' +
+          '<div class="fmeta">' + kind + (dt ? ' / 更新: ' + dt : '') + '</div></div>' +
+          '<button type="button" class="btn btn-primary btn-sm js-load-drive-sheet" data-idx="' + idx + '">読み込む</button>' +
+        '</div>';
+      }).join('');
+      listEl.classList.remove('hidden');
+      showBanner('x2jMessage', 'ok', files.length + '件見つかりました。読み込むファイルを選んでください。');
+
+      listEl.querySelectorAll('.js-load-drive-sheet').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const f = x2jDriveResultsCache[Number(btn.getAttribute('data-idx'))];
+          if (!f) return;
+          try {
+            await loadSpreadsheetOrXlsxFromDrive(f.id, f.name, f.mimeType);
+          } catch (err) {
+            showBanner('x2jMessage', 'err', err.message || String(err));
+          }
+        });
+      });
+    } catch (err) {
+      showBanner('x2jMessage', 'err', err.message || String(err));
+    }
+  });
+
+  document.getElementById('btnRebuildJson').addEventListener('click', rebuildAllJsonOutputs);
+  document.getElementById('jsonIndentSelect').addEventListener('change', rebuildAllJsonOutputs);
+  document.getElementById('btnClosePreview').addEventListener('click', () => {
+    document.getElementById('x2jPreviewBox').classList.add('hidden');
+  });
+
+  // 全県JSON ZIP一括ダウンロード
+  document.getElementById('btnDownloadAllZip').addEventListener('click', async () => {
+    if (!state.x2jResults.length) return;
+    const zip = new JSZip();
+    state.x2jResults.forEach(r => {
+      if (!r.errors.length) zip.file(r.fileName, r.jsonStr);
+    });
+    const blob = await zip.generateAsync({ type: 'blob' });
+    triggerDownload(blob, 'dictionary_json_bundle.zip');
+  });
+})();
+</script>
+</body>
+</html>
