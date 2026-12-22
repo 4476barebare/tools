@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>動的アフィリエイト XLSX ⇄ JSON コンバーター｜釣り行こNAVI</title>
+<style>
+  :root {
+    --navy: #191970;
+    --navy-dark: #10104a;
+    --navy-soft: #eef3fb;
+    --navy-tint: #f5f8fc;
+    --line: #d5dfec;
+    --text: #1b2438;
+    --muted: #5c6780;
+    --ok-bg: #ecfdf3;
+    --ok-border: #abefc6;
+    --ok-text: #067647;
+    --warn-bg: #fffaeb;
+    --warn-border: #fedf89;
+    --warn-text: #b54708;
+    --err-bg: #fef3f2;
+    --err-border: #fecdca;
+    --err-text: #b42318;
+    --radius: 12px;
+    --shadow: 0 6px 20px rgba(25, 25, 112, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: #f2f5fa;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial,
+      "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Noto Sans JP", Meiryo, sans-serif;
+    line-height: 1.6;
+  }
+
+  header {
+    background: linear-gradient(135deg, var(--navy) 0%, #26338a 100%);
+    color: #fff;
+    padding: 18px 16px;
+    box-shadow: 0 3px 12px rgba(25, 25, 112, 0.2);
+  }
+
+  .header-inner {
+    max-width: 1080px;
+    margin: 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .header-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+
+  .header-sub {
+    margin: 3px 0 0;
+    font-size: 12px;
+    opacity: 0.86;
+  }
+
+  .header-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    white-space: nowrap;
+  }
+
+  main {
+    max-width: 1080px;
+    margin: 18px auto 48px;
+    padding: 0 14px;
+  }
+
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+
+  .tab-btn {
+    flex: 1 1 220px;
+    padding: 11px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--navy);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    box-shadow: 0 2px 6px rgba(25, 25, 112, 0.04);
+  }
+
+  .tab-btn:hover { background: var(--navy-soft); }
+
+  .tab-btn.active {
+    background: var(--navy);
+    color: #fff;
+    border-color: var(--navy);
+    box-shadow: 0 4px 12px rgba(25, 25, 112, 0.22);
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+  }
+
+  .card h2 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    color: var(--navy);
+    border-left: 4px solid var(--navy);
+    padding-left: 10px;
+    line-height: 1.35;
+  }
+
+  .card-desc {
+    margin: 0 0 14px;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  .source-switch {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+
+  .src-btn {
+    padding: 7px 13px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--navy-tint);
+    color: var(--navy);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .src-btn.active {
+    background: var(--navy);
+    color: #fff;
+    border-color: var(--navy);
+  }
+
+  .source-pane { display: none; }
+  .source-pane.active { display: block; }
+
+  .dropzone {
+    display: block;
+    border: 2px dashed #b9c8e0;
+    border-radius: 12px;
+    padding: 24px 16px;
+    text-align: center;
+    background: var(--navy-tint);
+    cursor: pointer;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+  }
+
+  .dropzone:hover,
+  .dropzone.dragover,
+  .dropzone.has-file {
+    border-color: var(--navy);
+    background: var(--navy-soft);
+  }
+
+  .dropzone strong {
+    display: block;
+    font-size: 14px;
+    color: var(--navy);
+    margin-bottom: 4px;
+  }
+
+  .dropzone .hint {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+
+  .dropzone input[type="file"] {
+    display: block;
+    margin: 12px auto 0;
+    max-width: 100%;
+    font-size: 12.5px;
+  }
+
+  .url-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .url-row input[type="text"] {
+    flex: 1 1 280px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: #fff;
+  }
+
+  .url-note {
+    margin: 8px 0 0;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .options-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    align-items: center;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--line);
+    font-size: 12.5px;
+  }
+
+  .opt-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .opt-check input { accent-color: var(--navy); width: 15px; height: 15px; }
+
+  .sheet-select-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  select {
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 12.5px;
+    color: var(--text);
+    background: #fff;
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 10px 16px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background: var(--navy);
+    color: #fff;
+  }
+
+  .btn-primary:hover:not(:disabled) { background: var(--navy-dark); }
+
+  .btn-secondary {
+    background: var(--navy-soft);
+    color: var(--navy);
+    border-color: rgba(25, 25, 112, 0.22);
+  }
+
+  .btn-secondary:hover:not(:disabled) { background: #dfe8f9; }
+
+  .btn-ghost {
+    background: #fff;
+    color: var(--muted);
+    border-color: var(--line);
+  }
+
+  .btn-ghost:hover:not(:disabled) { background: #f8fafc; color: var(--text); }
+
+  .banner {
+    display: none;
+    margin-top: 14px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .banner.show { display: block; }
+  .banner.ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+  .banner.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+  .banner.err { background: var(--err-bg); border-color: var(--err-border); color: var(--err-text); }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .stat-box {
+    background: var(--navy-tint);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .stat-val {
+    font-size: 18px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-top: 2px;
+  }
+
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin-top: 10px;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    background: #fff;
+  }
+
+  th, td {
+    padding: 8px 10px;
+    border-bottom: 1px solid #e8eef6;
+    text-align: left;
+    vertical-align: middle;
+  }
+
+  th {
+    background: var(--navy-tint);
+    color: var(--navy);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  tr:last-child td { border-bottom: none; }
+
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .pill-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid var(--ok-border); }
+  .pill-warn { background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-border); }
+  .pill-muted { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+  .pill-navy { background: var(--navy-soft); color: var(--navy); border: 1px solid rgba(25, 25, 112, 0.2); }
+
+  .warn-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+  }
+
+  .warn-list li { margin-bottom: 4px; }
+
+  .json-preview {
+    width: 100%;
+    min-height: 220px;
+    max-height: 440px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  /* =========================================================
+     実サイト（fish_article.css / main.css）互換プレビュー用スタイル
+     .af-inline-item.is-multi + .af-inline-row
+  ========================================================= */
+  .preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    font-size: 12.5px;
+  }
+
+  .preview-phone-frame {
+    max-width: 500px;
+    margin: 0 auto;
+    padding: 8px 0;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+
+  .preview-pair-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 8px 16px 0;
+  }
+
+  .af-inline-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: auto;
+    max-width: 100%;
+    min-height: 104px;
+    box-sizing: border-box;
+    background: transparent;
+    margin: 8px 16px 18px;
+    padding: 11px 0 11px 92px;
+    border-top: 1px solid #dce4ee;
+    border-bottom: 1px solid #dce4ee;
+  }
+
+  .af-inline-item.is-multi {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .af-inline-item::after {
+    content: "PR";
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    transform: translateY(50%);
+    padding-left: 6px;
+    background: #fff;
+    color: #5f6378;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+
+  .af-inline-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-height: 102px;
+    padding: 11px 0 11px 92px;
+    box-sizing: border-box;
+  }
+
+  .af-inline-row + .af-inline-row {
+    border-top: 1px dashed #dce4ee;
+  }
+
+  .af-inline-row > a {
+    position: static;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    overflow: hidden;
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    background: transparent;
+    color: #191970;
+    text-decoration: none;
+    font-size: 13px;
+    line-height: 1.54;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .af-inline-row > a > br { display: none; }
+
+  .af-inline-row > a > img {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 80px;
+    height: 80px;
+    object-fit: contain;
+    display: block;
+    margin: 0;
+    border: none !important;
+    border-radius: 6px;
+    background: transparent;
+  }
+
+  .af-inline-row > img {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .hidden { display: none !important; }
+
+  footer {
+    text-align: center;
+    padding: 16px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div>
+      <h1 class="header-title">動的アフィリエイト XLSX ⇄ JSON コンバーター</h1>
+      <p class="header-sub">dynamic_affiliate スプレッドシート（2行1ペア・結合セル対応）から本番用 dynamic_affiliate.json を生成・検証</p>
+    </div>
+    <span class="header-badge">ブラウザ内完結 / タグ非改変</span>
+  </div>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab-btn active" id="tabX2J" data-tab="x2j">XLSX → dynamic_affiliate.json</button>
+    <button type="button" class="tab-btn" id="tabJ2X" data-tab="j2x">JSON → dynamic_affiliate.xlsx（逆変換）</button>
+  </div>
+
+  <!-- =========================================================
+       TAB 1: XLSX -> JSON
+  ========================================================= -->
+  <section class="panel active" id="panelX2J">
+    <div class="card">
+      <h2>1. 入力データを選択（XLSX / Googleスプレッドシート）</h2>
+      <p class="card-desc">
+        <code>method</code>・<code>article</code>・<code>notes</code>・<code>link</code> の4列（2行で1ペア・A列結合あり／なし両対応）を読み込み、メソッド別索引付き <code>dynamic_affiliate.json</code> へ変換します。発行済みアフィリエイトHTMLタグは1文字も改変せずそのまま格納します。
+      </p>
+
+      <div class="source-switch">
+        <button type="button" class="src-btn active" id="x2jSrcLocalBtn" data-src="local">ローカル XLSX 選択</button>
+        <button type="button" class="src-btn" id="x2jSrcDriveBtn" data-src="drive">Googleスプレッドシート URL / ID</button>
+      </div>
+
+      <div class="source-pane active" id="x2jPaneLocal">
+        <label class="dropzone" id="x2jDropzone">
+          <strong>ここに dynamic_affiliate.xlsx をドロップ、またはクリックして選択</strong>
+          <span class="hint" id="x2jFileName">.xlsx / .xls ファイルに対応（結合セルそのままOK）</span>
+          <input type="file" id="x2jFileInput" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel">
+        </label>
+      </div>
+
+      <div class="source-pane" id="x2jPaneDrive">
+        <div class="url-row">
+          <input type="text" id="x2jDriveUrl" placeholder="GoogleスプレッドシートのURL または スプレッドシートIDを貼り付け">
+          <button type="button" class="btn btn-primary" id="x2jDriveFetchBtn">スプシから読込</button>
+        </div>
+        <p class="url-note">
+          ※ スプレッドシートの共有設定が「リンクを知っている全員が閲覧可」の場合にブラウザから直接取得できます（入力したURLはブラウザのlocalStorageにのみ保存されます）。非公開シートの場合は「ファイル → ダウンロード → Microsoft Excel (.xlsx)」で保存して左のローカル読込をご利用ください。
+        </p>
+      </div>
+
+      <div class="options-row">
+        <label class="opt-check">
+          <input type="checkbox" id="optPrettyJson" checked>
+          <span>読みやすく整形出力（2スペースインデント）</span>
+        </label>
+        <label class="opt-check">
+          <input type="checkbox" id="optIncludeNotes">
+          <span>デバッグ用に notes をペア情報へ併記</span>
+        </label>
+        <div class="sheet-select-wrap hidden" id="x2jSheetWrap">
+          <label for="x2jSheetSelect">対象シート:</label>
+          <select id="x2jSheetSelect"></select>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="x2jConvertBtn" disabled>JSONに変換・検証</button>
+        <button type="button" class="btn btn-secondary" id="x2jDownloadBtn" disabled>dynamic_affiliate.json をダウンロード</button>
+        <button type="button" class="btn btn-secondary" id="x2jCopyBtn" disabled>JSONをコピー</button>
+        <button type="button" class="btn btn-ghost" id="x2jResetBtn">クリア</button>
+      </div>
+
+      <div class="banner" id="x2jMessage" role="status" aria-live="polite"></div>
+    </div>
+
+    <!-- Result Summary & Coverage -->
+    <div class="card hidden" id="x2jResultCard">
+      <h2>2. 変換サマリー ＆ メソッド別カバレッジ検証</h2>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">登録ペア総数</div>
+          <div class="stat-val" id="statPairCount">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">登録メソッド数</div>
+          <div class="stat-val" id="statMethodCount">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">記事紐付け済み</div>
+          <div class="stat-val" id="statArticleCount">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">season（汎用枠）</div>
+          <div class="stat-val" id="statSeasonCount">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">出力サイズ</div>
+          <div class="stat-val" id="statJsonSize">0 KB</div>
+        </div>
+      </div>
+
+      <div id="x2jWarningsBox" class="banner warn" style="margin-top:0;margin-bottom:14px;"></div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>method</th>
+              <th>article（単独行正本）</th>
+              <th>単独ペア</th>
+              <th>共用ペア</th>
+              <th>合計候補</th>
+              <th>ペア番号</th>
+              <th>状態</th>
+            </tr>
+          </thead>
+          <tbody id="x2jMethodTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Visual Preview -->
+    <div class="card hidden" id="x2jPreviewCard">
+      <h2>3. 実機表示プレビュー（.af-inline-item.is-multi 再現）</h2>
+      <p class="card-desc">
+        選んだメソッド（または <code>season</code>）に割り当てられた全ペアを、記事・スポット画面と同じ2段カード形式でプレビューします。画像リンク切れやテキスト長をアップロード前に目視確認できます。
+      </p>
+      <div class="preview-controls">
+        <label for="previewMethodSelect"><strong>確認するメソッド:</strong></label>
+        <select id="previewMethodSelect"></select>
+        <span id="previewMethodMeta" style="color:var(--muted);"></span>
+      </div>
+      <div class="preview-phone-frame" id="previewFrame"></div>
+    </div>
+
+    <!-- Raw JSON Output -->
+    <div class="card hidden" id="x2jJsonCard">
+      <h2>4. 生成された dynamic_affiliate.json</h2>
+      <textarea class="json-preview" id="x2jJsonOutput" readonly spellcheck="false"></textarea>
+    </div>
+  </section>
+
+  <!-- =========================================================
+       TAB 2: JSON -> XLSX
+  ========================================================= -->
+  <section class="panel" id="panelJ2X">
+    <div class="card">
+      <h2>1. dynamic_affiliate.json を読み込んで XLSX に復元</h2>
+      <p class="card-desc">
+        既存の <code>dynamic_affiliate.json</code> から、2行1ペア・A列結合済みの <code>dynamic_affiliate.xlsx</code>（4列構成）を逆生成します。スプレッドシートへ再インポートして編集・差し替えしたいときに使えます。
+      </p>
+
+      <div class="source-switch">
+        <button type="button" class="src-btn active" id="j2xSrcLocalBtn" data-src="local">ローカル JSON 選択</button>
+        <button type="button" class="src-btn" id="j2xSrcRepoBtn" data-src="repo">リポジトリ / URL から読込</button>
+      </div>
+
+      <div class="source-pane active" id="j2xPaneLocal">
+        <label class="dropzone" id="j2xDropzone">
+          <strong>ここに dynamic_affiliate.json をドロップ、またはクリックして選択</strong>
+          <span class="hint" id="j2xFileName">.json ファイルを選択してください</span>
+          <input type="file" id="j2xFileInput" accept=".json,application/json">
+        </label>
+      </div>
+
+      <div class="source-pane" id="j2xPaneRepo">
+        <div class="url-row">
+          <input type="text" id="j2xRepoUrl" value="../data/dynamic_affiliate.json" placeholder="../data/dynamic_affiliate.json">
+          <button type="button" class="btn btn-primary" id="j2xRepoFetchBtn">JSONを読込</button>
+        </div>
+        <p class="url-note">
+          ※ このHTMLを <code>tools/</code> に配置してWebサーバー（またはGitHub Pages）上で開いている場合、<code>../data/dynamic_affiliate.json</code> から直接読み込めます。
+        </p>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" id="j2xConvertBtn" disabled>dynamic_affiliate.xlsx を生成・ダウンロード</button>
+        <button type="button" class="btn btn-ghost" id="j2xResetBtn">クリア</button>
+      </div>
+
+      <div class="banner" id="j2xMessage" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="card hidden" id="j2xPreviewCard">
+      <h2>2. 復元プレビュー（ペア一覧）</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>method</th>
+              <th>article</th>
+              <th>商品1（推定名）</th>
+              <th>商品2（推定名）</th>
+            </tr>
+          </thead>
+          <tbody id="j2xTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  釣り行こNAVI 管理ツール（tools/affiliate_converter.html） — すべての変換処理はブラウザ内で完結します
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // 想定される標準12釣法（dictionary側と整合チェック用）
+  const EXPECTED_METHODS = [
+    'アジング',
+    'エギング',
+    'チニング',
+    'サビキ',
+    '投げ釣り',
+    'ショアジギング',
+    'フカセ',
+    'バス釣り',
+    'チャビング',
+    'フライ',
+    'ヘラ釣り',
+    'ハゼクラ'
+  ];
+
+  // season（汎用枠）として扱うキーワード（小文字比較）
+  const SEASON_KEYS = new Set([
+    'season',
+    '冬汎用all',
+    '汎用all',
+    '汎用',
+    'all',
+    'fallback'
+  ]);
+
+  const STORAGE_KEY_DRIVE_URL = 'turiiko_dynamic_affiliate_drive_url_v1';
+
+  // State
+  let currentWorkbook = null;
+  let currentSourceLabel = '';
+  let lastGeneratedObj = null;
+  let lastGeneratedText = '';
+  let lastMetaPairs = [];
+  let loadedJsonObj = null;
+
+  // DOM Elements
+  const tabX2J = document.getElementById('tabX2J');
+  const tabJ2X = document.getElementById('tabJ2X');
+  const panelX2J = document.getElementById('panelX2J');
+  const panelJ2X = document.getElementById('panelJ2X');
+
+  const x2jSrcLocalBtn = document.getElementById('x2jSrcLocalBtn');
+  const x2jSrcDriveBtn = document.getElementById('x2jSrcDriveBtn');
+  const x2jPaneLocal = document.getElementById('x2jPaneLocal');
+  const x2jPaneDrive = document.getElementById('x2jPaneDrive');
+  const x2jDropzone = document.getElementById('x2jDropzone');
+  const x2jFileInput = document.getElementById('x2jFileInput');
+  const x2jFileName = document.getElementById('x2jFileName');
+  const x2jDriveUrl = document.getElementById('x2jDriveUrl');
+  const x2jDriveFetchBtn = document.getElementById('x2jDriveFetchBtn');
+  const x2jSheetWrap = document.getElementById('x2jSheetWrap');
+  const x2jSheetSelect = document.getElementById('x2jSheetSelect');
+  const optPrettyJson = document.getElementById('optPrettyJson');
+  const optIncludeNotes = document.getElementById('optIncludeNotes');
+  const x2jConvertBtn = document.getElementById('x2jConvertBtn');
+  const x2jDownloadBtn = document.getElementById('x2jDownloadBtn');
+  const x2jCopyBtn = document.getElementById('x2jCopyBtn');
+  const x2jResetBtn = document.getElementById('x2jResetBtn');
+  const x2jMessage = document.getElementById('x2jMessage');
+
+  const x2jResultCard = document.getElementById('x2jResultCard');
+  const x2jPreviewCard = document.getElementById('x2jPreviewCard');
+  const x2jJsonCard = document.getElementById('x2jJsonCard');
+  const statPairCount = document.getElementById('statPairCount');
+  const statMethodCount = document.getElementById('statMethodCount');
+  const statArticleCount = document.getElementById('statArticleCount');
+  const statSeasonCount = document.getElementById('statSeasonCount');
+  const statJsonSize = document.getElementById('statJsonSize');
+  const x2jWarningsBox = document.getElementById('x2jWarningsBox');
+  const x2jMethodTableBody = document.getElementById('x2jMethodTableBody');
+  const previewMethodSelect = document.getElementById('previewMethodSelect');
+  const previewMethodMeta = document.getElementById('previewMethodMeta');
+  const previewFrame = document.getElementById('previewFrame');
+  const x2jJsonOutput = document.getElementById('x2jJsonOutput');
+
+  const j2xSrcLocalBtn = document.getElementById('j2xSrcLocalBtn');
+  const j2xSrcRepoBtn = document.getElementById('j2xSrcRepoBtn');
+  const j2xPaneLocal = document.getElementById('j2xPaneLocal');
+  const j2xPaneRepo = document.getElementById('j2xPaneRepo');
+  const j2xDropzone = document.getElementById('j2xDropzone');
+  const j2xFileInput = document.getElementById('j2xFileInput');
+  const j2xFileName = document.getElementById('j2xFileName');
+  const j2xRepoUrl = document.getElementById('j2xRepoUrl');
+  const j2xRepoFetchBtn = document.getElementById('j2xRepoFetchBtn');
+  const j2xConvertBtn = document.getElementById('j2xConvertBtn');
+  const j2xResetBtn = document.getElementById('j2xResetBtn');
+  const j2xMessage = document.getElementById('j2xMessage');
+  const j2xPreviewCard = document.getElementById('j2xPreviewCard');
+  const j2xTableBody = document.getElementById('j2xTableBody');
+
+  // Restore last entered Drive URL from localStorage
+  try {
+    const savedUrl = localStorage.getItem(STORAGE_KEY_DRIVE_URL);
+    if (savedUrl) x2jDriveUrl.value = savedUrl;
+  } catch (e) {}
+
+  // =========================================================
+  // Utility Functions
+  // =========================================================
+  function showBanner(el, type, text) {
+    el.className = 'banner';
+    if (!text) {
+      el.textContent = '';
+      return;
+    }
+    el.classList.add('show', type);
+    el.textContent = text;
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    return (bytes / 1024).toFixed(1) + ' KB';
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  function extractDriveSheetId(rawInput) {
+    const s = String(rawInput || '').trim();
+    if (!s) return '';
+    // Full Google Sheets URL: /spreadsheets/d/{ID}/
+    const m1 = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/);
+    if (m1) return m1[1];
+    // Drive file URL: /file/d/{ID}/ or ?id={ID}
+    const m2 = s.match(/\/file\/d\/([a-zA-Z0-9_-]{20,})/);
+    if (m2) return m2[1];
+    const m3 = s.match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
+    if (m3) return m3[1];
+    // Raw ID
+    if (/^[a-zA-Z0-9_-]{20,}$/.test(s)) return s;
+    return '';
+  }
+
+  function normalizeHeaderKey(raw) {
+    const k = String(raw || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+    if (k === 'method' || k === 'methods' || k === 'メソッド' || k === '釣法') return 'method';
+    if (k === 'article' || k === 'articles' || k === '記事' || k === 'ファイル名') return 'article';
+    if (k === 'notes' || k === 'note' || k === 'memo' || k === '簡易説明' || k === 'メモ' || k === '商品名') return 'notes';
+    if (k === 'link' || k === 'links' || k === 'html' || k === 'tag' || k === 'リンク' || k === 'アフィリエイト') return 'link';
+    return '';
+  }
+
+  function splitMethodList(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return [];
+    const parts = s.split(/[、,，/／・\n]+/).map(v => v.trim()).filter(Boolean);
+    return [...new Set(parts)];
+  }
+
+  function isSeasonToken(token) {
+    const norm = String(token || '').trim().toLowerCase().replace(/\s+/g, '');
+    return SEASON_KEYS.has(norm);
+  }
+
+  function normalizeArticleFile(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    // もし複数指定されていた場合は先頭1件を採用（単独行正本）
+    const first = s.split(/[、,，\s]+/).map(v => v.trim()).filter(Boolean)[0] || '';
+    if (!first) return '';
+    // URLやパスが含まれていれば末尾ファイル名へ正規化
+    const clean = first.replace(/^https?:\/\/[^/]+/i, '').split(/[?#]/)[0];
+    const base = clean.split('/').filter(Boolean).pop() || '';
+    return base.trim();
+  }
+
+  function extractAnchorText(html) {
+    const s = String(html || '');
+    const m = s.match(/<a\b[^>]*>([\s\S]*?)<\/a>/i);
+    if (!m) return '';
+    const inner = m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    return inner.slice(0, 40) + (inner.length > 40 ? '…' : '');
+  }
+
+  function cellRawText(cell) {
+    if (!cell || cell.v == null) return '';
+    return String(cell.v);
+  }
+
+  // =========================================================
+  // Tab & Source Switchers
+  // =========================================================
+  function switchTab(name) {
+    const isX2J = name === 'x2j';
+    tabX2J.classList.toggle('active', isX2J);
+    tabJ2X.classList.toggle('active', !isX2J);
+    panelX2J.classList.toggle('active', isX2J);
+    panelJ2X.classList.toggle('active', !isX2J);
+  }
+
+  tabX2J.addEventListener('click', () => switchTab('x2j'));
+  tabJ2X.addEventListener('click', () => switchTab('j2x'));
+
+  function switchX2JSrc(mode) {
+    const isLocal = mode === 'local';
+    x2jSrcLocalBtn.classList.toggle('active', isLocal);
+    x2jSrcDriveBtn.classList.toggle('active', !isLocal);
+    x2jPaneLocal.classList.toggle('active', isLocal);
+    x2jPaneDrive.classList.toggle('active', !isLocal);
+  }
+
+  x2jSrcLocalBtn.addEventListener('click', () => switchX2JSrc('local'));
+  x2jSrcDriveBtn.addEventListener('click', () => switchX2JSrc('drive'));
+
+  function switchJ2XSrc(mode) {
+    const isLocal = mode === 'local';
+    j2xSrcLocalBtn.classList.toggle('active', isLocal);
+    j2xSrcRepoBtn.classList.toggle('active', !isLocal);
+    j2xPaneLocal.classList.toggle('active', isLocal);
+    j2xPaneRepo.classList.toggle('active', !isLocal);
+  }
+
+  j2xSrcLocalBtn.addEventListener('click', () => switchJ2XSrc('local'));
+  j2xSrcRepoBtn.addEventListener('click', () => switchJ2XSrc('repo'));
+
+  // =========================================================
+  // Drag & Drop Setup
+  // =========================================================
+  function bindDropzone(zoneEl, onFile) {
+    ['dragenter', 'dragover'].forEach(ev => {
+      zoneEl.addEventListener(ev, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        zoneEl.classList.add('dragover');
+      });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+      zoneEl.addEventListener(ev, e => {
+        e.preventDefault();
+        e.stopPropagation();
+        zoneEl.classList.remove('dragover');
+      });
+    });
+    zoneEl.addEventListener('drop', e => {
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files[0]) onFile(files[0]);
+    });
+  }
+
+  // =========================================================
+  // XLSX Loading & Parsing (X2J)
+  // =========================================================
+  function pickDefaultSheetName(sheetNames) {
+    const priority = ['dynamic_affiliate', '動的アフィリエイトリスト', 'affiliate', '動的アフィリエイト'];
+    for (const p of priority) {
+      const hit = sheetNames.find(n => n.trim().toLowerCase() === p.toLowerCase());
+      if (hit) return hit;
+    }
+    const partial = sheetNames.find(n => /dynamic|affiliate|動的|アフィリ/i.test(n));
+    return partial || sheetNames[0];
+  }
+
+  async function loadWorkbookFromArrayBuffer(buffer, label) {
+    if (!window.XLSX) {
+      throw new Error('SheetJS (XLSX) ライブラリを読み込めませんでした。通信環境を確認してください。');
+    }
+    const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
+    if (!wb.SheetNames || wb.SheetNames.length === 0) {
+      throw new Error('ブック内にシートが見つかりません。');
+    }
+    currentWorkbook = wb;
+    currentSourceLabel = label;
+
+    x2jSheetSelect.innerHTML = '';
+    wb.SheetNames.forEach(name => {
+      const opt = document.createElement('option');
+      opt.value = name;
+      opt.textContent = name;
+      x2jSheetSelect.appendChild(opt);
+    });
+    x2jSheetSelect.value = pickDefaultSheetName(wb.SheetNames);
+    x2jSheetWrap.classList.toggle('hidden', wb.SheetNames.length <= 1);
+    x2jConvertBtn.disabled = false;
+
+    runX2JConversion();
+  }
+
+  async function handleLocalXlsxFile(file) {
+    if (!file) return;
+    x2jFileName.textContent = `${file.name} (${formatBytes(file.size)})`;
+    x2jDropzone.classList.add('has-file');
+    showBanner(x2jMessage, 'ok', 'XLSXファイルを読み込み中...');
+    try {
+      const buf = await file.arrayBuffer();
+      await loadWorkbookFromArrayBuffer(buf, file.name);
+    } catch (err) {
+      showBanner(x2jMessage, 'err', '読込エラー: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  x2jFileInput.addEventListener('change', () => {
+    if (x2jFileInput.files && x2jFileInput.files[0]) {
+      handleLocalXlsxFile(x2jFileInput.files[0]);
+    }
+  });
+  bindDropzone(x2jDropzone, handleLocalXlsxFile);
+
+  x2jDriveFetchBtn.addEventListener('click', async () => {
+    const raw = x2jDriveUrl.value.trim();
+    const sheetId = extractDriveSheetId(raw);
+    if (!sheetId) {
+      showBanner(x2jMessage, 'err', 'GoogleスプレッドシートのURLまたはIDを正しく入力してください。');
+      return;
+    }
+    try {
+      localStorage.setItem(STORAGE_KEY_DRIVE_URL, raw);
+    } catch (e) {}
+
+    x2jDriveFetchBtn.disabled = true;
+    showBanner(x2jMessage, 'ok', 'GoogleスプレッドシートからXLSXを取得中...');
+    try {
+      const exportUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=xlsx`;
+      const res = await fetch(exportUrl, { mode: 'cors' });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} — スプレッドシートの共有設定を「リンクを知っている全員（閲覧者）」にするか、.xlsx でダウンロードしてローカル読込してください。`);
+      }
+      const buf = await res.arrayBuffer();
+      await loadWorkbookFromArrayBuffer(buf, `Googleスプレッドシート (${sheetId.slice(0, 8)}...)`);
+    } catch (err) {
+      showBanner(
+        x2jMessage,
+        'err',
+        'スプレッドシート取得に失敗しました: ' + (err && err.message ? err.message : String(err)) +
+        '\n※ 共有制限やブラウザCORS制約で失敗する場合は、スプレッドシートを .xlsx でダウンロードして「ローカル XLSX 選択」から読み込んでください。'
+      );
+    } finally {
+      x2jDriveFetchBtn.disabled = false;
+    }
+  });
+
+  // 結合セルを考慮した2行1ペア解析エンジン
+  function parseAffiliateSheet(sheet) {
+    if (!sheet || !sheet['!ref']) {
+      throw new Error('選択したシートにデータがありません。');
+    }
+
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const merges = Array.isArray(sheet['!merges']) ? sheet['!merges'] : [];
+
+    // 各セルが属する結合範囲マップを作成: "r,c" -> { s:{r,c}, e:{r,c} }
+    const mergeMap = new Map();
+    for (const m of merges) {
+      for (let r = m.s.r; r <= m.e.r; r++) {
+        for (let c = m.s.c; c <= m.e.c; c++) {
+          mergeMap.set(`${r},${c}`, m);
+        }
+      }
+    }
+
+    function getRawCell(r, c) {
+      const addr = XLSX.utils.encode_cell({ r, c });
+      return cellRawText(sheet[addr]);
+    }
+
+    function getMergedCellInfo(r, c) {
+      const m = mergeMap.get(`${r},${c}`);
+      if (m) {
+        return {
+          value: getRawCell(m.s.r, m.s.c),
+          isMerged: true,
+          isMergeStart: (r === m.s.r && c === m.s.c),
+          mergeRowSpan: m.e.r - m.s.r + 1,
+          mergeKey: `${m.s.r},${m.s.c}-${m.e.r},${m.e.c}`
+        };
+      }
+      return {
+        value: getRawCell(r, c),
+        isMerged: false,
+        isMergeStart: true,
+        mergeRowSpan: 1,
+        mergeKey: null
+      };
+    }
+
+    // ヘッダー行検出（先頭5行以内を探索）
+    let colIdx = { method: 0, article: 1, notes: 2, link: 3 };
+    let dataStartRow = range.s.r;
+    let foundHeader = false;
+
+    for (let r = range.s.r; r <= Math.min(range.e.r, range.s.r + 5); r++) {
+      const detected = {};
+      let hits = 0;
+      for (let c = range.s.c; c <= range.e.c; c++) {
+        const key = normalizeHeaderKey(getRawCell(r, c));
+        if (key && detected[key] === undefined) {
+          detected[key] = c;
+          hits++;
+        }
+      }
+      if (hits >= 2 && detected.link !== undefined) {
+        colIdx = {
+          method: detected.method !== undefined ? detected.method : 0,
+          article: detected.article !== undefined ? detected.article : -1,
+          notes: detected.notes !== undefined ? detected.notes : -1,
+          link: detected.link
+        };
+        dataStartRow = r + 1;
+        foundHeader = true;
+        break;
+      }
+    }
+
+    // ヘッダーなしシート（3列構成: method, notes, link）へのフォールバック
+    if (!foundHeader) {
+      const totalCols = range.e.c - range.s.c + 1;
+      if (totalCols === 3) {
+        colIdx = { method: range.s.c, article: -1, notes: range.s.c + 1, link: range.s.c + 2 };
+      } else {
+        colIdx = { method: range.s.c, article: range.s.c + 1, notes: range.s.c + 2, link: range.s.c + 3 };
+      }
+      dataStartRow = range.s.r;
+    }
+
+    const warnings = [];
+    const rawGroups = [];
+    let currentGroup = null;
+
+    for (let r = dataStartRow; r <= range.e.r; r++) {
+      const excelRowNum = r + 1;
+      const mInfo = getMergedCellInfo(r, colIdx.method);
+      const rawMethod = mInfo.value.trim();
+      const rawArticle = colIdx.article >= 0 ? getMergedCellInfo(r, colIdx.article).value.trim() : '';
+      const rawNotes = colIdx.notes >= 0 ? getRawCell(r, colIdx.notes).trim() : '';
+      const rawLink = getRawCell(r, colIdx.link).trim();
+
+      // 完全空行はスキップ
+      if (!rawMethod && !rawArticle && !rawNotes && !rawLink) {
+        continue;
+      }
+
+      // 新しいペア（グループ）を開始するか判定
+      let startNewGroup = false;
+      if (!currentGroup) {
+        startNewGroup = true;
+      } else if (mInfo.isMerged) {
+        // 結合セルが変わったら新グループ
+        if (mInfo.mergeKey !== currentGroup.mergeKey) {
+          startNewGroup = true;
+        }
+      } else {
+        // 非結合セル：A列に値がある、または既に2商品埋まっていたら新グループ
+        if (rawMethod !== '' || currentGroup.items.length >= 2) {
+          // 同じメソッド名が2行目にも手入力されている場合（未結合の2行ペア）は1件目直後のみ結合許可
+          const sameAsPrev =
+            rawMethod !== '' &&
+            rawMethod === currentGroup.rawMethod &&
+            currentGroup.items.length === 1 &&
+            !rawArticle;
+          if (!sameAsPrev) {
+            startNewGroup = true;
+          }
+        }
+      }
+
+      if (startNewGroup) {
+        currentGroup = {
+          startRow: excelRowNum,
+          mergeKey: mInfo.mergeKey,
+          rawMethod: rawMethod,
+          methods: splitMethodList(rawMethod),
+          articles: [],
+          items: []
+        };
+        rawGroups.push(currentGroup);
+      }
+
+      if (rawArticle) {
+        const normArt = normalizeArticleFile(rawArticle);
+        if (normArt && !currentGroup.articles.includes(normArt)) {
+          currentGroup.articles.push(normArt);
+        }
+      }
+
+      if (rawLink) {
+        currentGroup.items.push({
+          row: excelRowNum,
+          notes: rawNotes,
+          link: rawLink
+        });
+      } else if (rawNotes) {
+        warnings.push(`${excelRowNum}行目（${rawNotes}）: link列が空欄のためスキップしました。`);
+      }
+    }
+
+    // ペア構造とメソッド索引の組み立て
+    const pairs = [];
+    const metaPairs = [];
+    const methodMap = new Map(); // name -> { article, pairs: [], soloCount, sharedCount }
+    const seasonPairs = [];
+
+    function ensureMethod(name) {
+      if (!methodMap.has(name)) {
+        methodMap.set(name, {
+          article: '',
+          pairs: [],
+          soloCount: 0,
+          sharedCount: 0
+        });
+      }
+      return methodMap.get(name);
+    }
+
+    rawGroups.forEach(group => {
+      if (group.methods.length === 0) {
+        warnings.push(`${group.startRow}行目: method列が空欄のためスキップしました。`);
+        return;
+      }
+      if (group.items.length === 0) {
+        warnings.push(`${group.startRow}行目（${group.rawMethod}）: link列が空のためスキップしました。`);
+        return;
+      }
+      if (group.items.length !== 2) {
+        warnings.push(`${group.startRow}行目（${group.rawMethod}）: 商品数が ${group.items.length} 件です（通常は2行1ペアを想定）。`);
+      }
+
+      // 各商品のHTMLタグ簡易健全性チェック（改変は一切しない）
+      group.items.forEach((it, idx) => {
+        if (!/<a\b[^>]*>[\s\S]*?<\/a>/i.test(it.link)) {
+          warnings.push(`${it.row}行目（${it.notes || '商品' + (idx + 1)}）: <a>タグが見つかりません。HTMLタグ全文が貼られているか確認してください。`);
+        }
+        const hasImpImg = /<img\b[^>]*(?:impression|width\s*=\s*["']?1["']?|height\s*=\s*["']?1["']?)[^>]*>/i.test(it.link);
+        if (!hasImpImg) {
+          warnings.push(`${it.row}行目（${it.notes || '商品' + (idx + 1)}）: 1×1計測用imgタグが見当たりません（ASPタグ欠損の可能性）。`);
+        }
+        if (it.link.includes('--')) {
+          // JSONでは安全だが参考情報として記録不要
+        }
+      });
+
+      const pairIndex = pairs.length;
+      const htmlLinks = group.items.map(it => it.link);
+      const notesList = group.items.map(it => it.notes || extractAnchorText(it.link));
+
+      pairs.push(htmlLinks);
+      metaPairs.push({
+        index: pairIndex,
+        startRow: group.startRow,
+        rawMethod: group.rawMethod,
+        methods: group.methods,
+        articles: group.articles,
+        notes: notesList,
+        links: htmlLinks
+      });
+
+      // season判定
+      const nonSeasonMethods = [];
+      let isSeasonGroup = false;
+      for (const m of group.methods) {
+        if (isSeasonToken(m)) {
+          isSeasonGroup = true;
+        } else {
+          nonSeasonMethods.push(m);
+        }
+      }
+
+      if (isSeasonGroup) {
+        if (!seasonPairs.includes(pairIndex)) seasonPairs.push(pairIndex);
+      }
+
+      const isSolo = nonSeasonMethods.length === 1 && !isSeasonGroup;
+
+      for (const m of nonSeasonMethods) {
+        const entry = ensureMethod(m);
+        if (!entry.pairs.includes(pairIndex)) {
+          entry.pairs.push(pairIndex);
+        }
+        if (isSolo) {
+          entry.soloCount++;
+        } else {
+          entry.sharedCount++;
+        }
+      }
+
+      // 記事ファイル名紐付け（単独メソッド行を正本とする）
+      if (isSolo && group.articles.length > 0) {
+        const soloName = nonSeasonMethods[0];
+        const entry = ensureMethod(soloName);
+        const art = group.articles[0];
+        if (!/\.html$/i.test(art)) {
+          warnings.push(`${group.startRow}行目（${soloName}）: article "${art}" が .html で終わっていません。`);
+        }
+        if (entry.article && entry.article !== art) {
+          warnings.push(`${group.startRow}行目（${soloName}）: article が複数指定されています（"${entry.article}" と "${art}"）。先頭を採用しました。`);
+        } else {
+          entry.article = art;
+        }
+      } else if (!isSolo && group.articles.length > 0) {
+        warnings.push(`${group.startRow}行目（${group.rawMethod}）: 共用行のarticle列（${group.articles.join(', ')}）は無視し、単独メソッド行のarticleを正本としています。`);
+      }
+    });
+
+    // 標準12釣法との突合せチェック
+    for (const exp of EXPECTED_METHODS) {
+      if (!methodMap.has(exp)) {
+        warnings.push(`標準12釣法のうち「${exp}」がシートに見つかりません。`);
+      } else if (methodMap.get(exp).soloCount === 0) {
+        warnings.push(`「${exp}」には単独ペアがありません（共用ペアのみ）。`);
+      }
+    }
+    for (const m of methodMap.keys()) {
+      if (!EXPECTED_METHODS.includes(m)) {
+        warnings.push(`標準12釣法以外のメソッド名「${m}」が含まれています（表記ゆれでないか確認してください）。`);
+      }
+    }
+    if (seasonPairs.length === 0) {
+      warnings.push('汎用フォールバック用の "season" 行が見つかりません。method空欄スポット向けに1ペア登録を推奨します。');
+    }
+
+    // 同一メソッド内の商品リンク重複チェック（参考警告）
+    for (const [mName, entry] of methodMap.entries()) {
+      const seenUrl = new Map();
+      for (const pIdx of entry.pairs) {
+        const p = metaPairs[pIdx];
+        p.links.forEach((lnk, li) => {
+          const prev = seenUrl.get(lnk);
+          if (prev !== undefined && prev !== pIdx) {
+            warnings.push(`「${mName}」内で同一商品が複数ペアに重複しています（ペア#${prev} と ペア#${pIdx}: ${p.notes[li]}）。1ペア選出なので同画面被りはありません。`);
+          } else {
+            seenUrl.set(lnk, pIdx);
+          }
+        });
+      }
+    }
+
+    // 出力JSONオブジェクト構築
+    const methodsObj = {};
+    for (const [mName, entry] of methodMap.entries()) {
+      methodsObj[mName] = {
+        article: entry.article,
+        pairs: entry.pairs
+      };
+    }
+
+    const outputObj = {
+      pairs: pairs,
+      methods: methodsObj,
+      season: seasonPairs
+    };
+
+    if (optIncludeNotes.checked) {
+      outputObj.pairNotes = metaPairs.map(mp => mp.notes);
+    }
+
+    return {
+      outputObj,
+      metaPairs,
+      methodMap,
+      warnings
+    };
+  }
+
+  function runX2JConversion() {
+    if (!currentWorkbook) return;
+    const sheetName = x2jSheetSelect.value || currentWorkbook.SheetNames[0];
+    const sheet = currentWorkbook.Sheets[sheetName];
+
+    try {
+      const parsed = parseAffiliateSheet(sheet);
+      lastGeneratedObj = parsed.outputObj;
+      lastMetaPairs = parsed.metaPairs;
+      lastGeneratedText = optPrettyJson.checked
+        ? JSON.stringify(parsed.outputObj, null, 2)
+        : JSON.stringify(parsed.outputObj);
+
+      const byteLen = new Blob([lastGeneratedText]).size;
+      const methodEntries = [...parsed.methodMap.entries()];
+      const articleLinkedCount = methodEntries.filter(([, v]) => !!v.article).length;
+
+      statPairCount.textContent = String(parsed.outputObj.pairs.length);
+      statMethodCount.textContent = String(methodEntries.length);
+      statArticleCount.textContent = `${articleLinkedCount} / ${methodEntries.length}`;
+      statSeasonCount.textContent = String(parsed.outputObj.season.length);
+      statJsonSize.textContent = formatBytes(byteLen);
+
+      // Warnings display
+      if (parsed.warnings.length > 0) {
+        x2jWarningsBox.className = 'banner show warn';
+        x2jWarningsBox.innerHTML =
+          `<strong>確認・警告 (${parsed.warnings.length}件)</strong><ul class="warn-list">` +
+          parsed.warnings.map(w => `<li>${escapeHtml(w)}</li>`).join('') +
+          '</ul>';
+      } else {
+        x2jWarningsBox.className = 'banner show ok';
+        x2jWarningsBox.textContent = '✓ 検証OK：全12釣法＋season枠・タグ構文・2行1ペア構造に問題は見つかりませんでした。';
+      }
+
+      // Coverage table
+      x2jMethodTableBody.innerHTML = '';
+      methodEntries.forEach(([mName, info]) => {
+        const tr = document.createElement('tr');
+        const artBadge = info.article
+          ? `<span class="pill pill-ok">${escapeHtml(info.article)}</span>`
+          : `<span class="pill pill-muted">未実装（記事なし）</span>`;
+        const statusBadge = info.soloCount > 0
+          ? `<span class="pill pill-ok">OK</span>`
+          : `<span class="pill pill-warn">共用のみ</span>`;
+        tr.innerHTML = `
+          <td><strong>${escapeHtml(mName)}</strong></td>
+          <td>${artBadge}</td>
+          <td>${info.soloCount}</td>
+          <td>${info.sharedCount}</td>
+          <td><strong>${info.pairs.length}</strong></td>
+          <td><code>[${info.pairs.join(', ')}]</code></td>
+          <td>${statusBadge}</td>
+        `;
+        x2jMethodTableBody.appendChild(tr);
+      });
+
+      if (parsed.outputObj.season.length > 0) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>season（汎用フォールバック）</strong></td>
+          <td><span class="pill pill-muted">汎用枠</span></td>
+          <td>${parsed.outputObj.season.length}</td>
+          <td>0</td>
+          <td><strong>${parsed.outputObj.season.length}</strong></td>
+          <td><code>[${parsed.outputObj.season.join(', ')}]</code></td>
+          <td><span class="pill pill-navy">季節枠</span></td>
+        `;
+        x2jMethodTableBody.appendChild(tr);
+      }
+
+      // Populate Preview selector
+      previewMethodSelect.innerHTML = '';
+      methodEntries.forEach(([mName, info]) => {
+        const opt = document.createElement('option');
+        opt.value = 'method:' + mName;
+        opt.textContent = `${mName}（${info.pairs.length}ペア${info.article ? ' / ' + info.article : ' / 記事未実装'}）`;
+        previewMethodSelect.appendChild(opt);
+      });
+      if (parsed.outputObj.season.length > 0) {
+        const opt = document.createElement('option');
+        opt.value = 'season';
+        opt.textContent = `season（汎用フォールバック / ${parsed.outputObj.season.length}ペア）`;
+        previewMethodSelect.appendChild(opt);
+      }
+      renderVisualPreview();
+
+      x2jJsonOutput.value = lastGeneratedText;
+      x2jResultCard.classList.remove('hidden');
+      x2jPreviewCard.classList.remove('hidden');
+      x2jJsonCard.classList.remove('hidden');
+      x2jDownloadBtn.disabled = false;
+      x2jCopyBtn.disabled = false;
+
+      showBanner(
+        x2jMessage,
+        parsed.warnings.length > 0 ? 'warn' : 'ok',
+        `変換完了：${currentSourceLabel}（シート: ${sheetName}）→ ${parsed.outputObj.pairs.length}ペア / ${methodEntries.length}メソッド / ${formatBytes(byteLen)}`
+      );
+    } catch (err) {
+      lastGeneratedObj = null;
+      lastGeneratedText = '';
+      x2jDownloadBtn.disabled = true;
+      x2jCopyBtn.disabled = true;
+      showBanner(x2jMessage, 'err', '変換エラー: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  function renderVisualPreview() {
+    previewFrame.innerHTML = '';
+    if (!lastGeneratedObj) return;
+    const val = previewMethodSelect.value;
+    let pairIndices = [];
+    let metaText = '';
+
+    if (val === 'season') {
+      pairIndices = lastGeneratedObj.season || [];
+      metaText = 'method空欄スポット用フォールバック';
+    } else if (val.startsWith('method:')) {
+      const mName = val.slice(7);
+      const info = lastGeneratedObj.methods[mName];
+      if (info) {
+        pairIndices = info.pairs || [];
+        metaText = info.article
+          ? `直下の関連記事1件目: articles/${info.article}`
+          : '記事未実装のためアフィリエイトのみ表示（複数method時は2件目以降へ降格）';
+      }
+    }
+    previewMethodMeta.textContent = metaText;
+
+    if (pairIndices.length === 0) {
+      previewFrame.innerHTML = '<p style="padding:16px;font-size:12.5px;color:#5c6780;">表示対象ペアがありません。</p>';
+      return;
+    }
+
+    pairIndices.forEach((pIdx, order) => {
+      const pairHtmls = lastGeneratedObj.pairs[pIdx] || [];
+      const meta = lastMetaPairs[pIdx];
+      const label = document.createElement('div');
+      label.className = 'preview-pair-label';
+      label.textContent = `候補 ${order + 1}（ペア#${pIdx} / 登録区分: ${meta ? meta.rawMethod : '-'}）`;
+      previewFrame.appendChild(label);
+
+      const box = document.createElement('div');
+      box.className = 'af-inline-item is-multi';
+      pairHtmls.forEach(rawTag => {
+        const row = document.createElement('div');
+        row.className = 'af-inline-row';
+        row.innerHTML = rawTag;
+        row.querySelectorAll('a').forEach(a => {
+          a.setAttribute('target', '_blank');
+          a.setAttribute('rel', 'nofollow noopener noreferrer');
+        });
+        box.appendChild(row);
+      });
+      previewFrame.appendChild(box);
+    });
+  }
+
+  x2jSheetSelect.addEventListener('change', runX2JConversion);
+  optPrettyJson.addEventListener('change', runX2JConversion);
+  optIncludeNotes.addEventListener('change', runX2JConversion);
+  x2jConvertBtn.addEventListener('click', runX2JConversion);
+  previewMethodSelect.addEventListener('change', renderVisualPreview);
+
+  x2jDownloadBtn.addEventListener('click', () => {
+    if (!lastGeneratedText) return;
+    const blob = new Blob([lastGeneratedText + '\n'], { type: 'application/json;charset=utf-8' });
+    downloadBlob(blob, 'dynamic_affiliate.json');
+  });
+
+  x2jCopyBtn.addEventListener('click', async () => {
+    if (!lastGeneratedText) return;
+    try {
+      await navigator.clipboard.writeText(lastGeneratedText);
+      showBanner(x2jMessage, 'ok', 'dynamic_affiliate.json の内容をクリップボードへコピーしました。');
+    } catch (e) {
+      x2jJsonOutput.select();
+      document.execCommand('copy');
+      showBanner(x2jMessage, 'ok', 'JSONテキストを選択コピーしました。');
+    }
+  });
+
+  x2jResetBtn.addEventListener('click', () => {
+    currentWorkbook = null;
+    currentSourceLabel = '';
+    lastGeneratedObj = null;
+    lastGeneratedText = '';
+    lastMetaPairs = [];
+    x2jFileInput.value = '';
+    x2jFileName.textContent = '.xlsx / .xls ファイルに対応（結合セルそのままOK）';
+    x2jDropzone.classList.remove('has-file');
+    x2jSheetWrap.classList.add('hidden');
+    x2jConvertBtn.disabled = true;
+    x2jDownloadBtn.disabled = true;
+    x2jCopyBtn.disabled = true;
+    x2jResultCard.classList.add('hidden');
+    x2jPreviewCard.classList.add('hidden');
+    x2jJsonCard.classList.add('hidden');
+    showBanner(x2jMessage, '', '');
+  });
+
+  // =========================================================
+  // TAB 2: JSON -> XLSX 逆変換
+  // =========================================================
+  function loadJsonObject(obj, label) {
+    if (!obj || !Array.isArray(obj.pairs) || typeof obj.methods !== 'object') {
+      throw new Error('dynamic_affiliate.json の形式ではありません（pairs配列とmethodsオブジェクトが必要です）。');
+    }
+    loadedJsonObj = obj;
+
+    // 各ペア番号に紐づくメソッド一覧を逆引き構築
+    const pairCount = obj.pairs.length;
+    const pairMethods = Array.from({ length: pairCount }, () => []);
+    const methodArticleMap = {};
+
+    for (const [mName, info] of Object.entries(obj.methods || {})) {
+      if (!info) continue;
+      methodArticleMap[mName] = info.article || '';
+      if (Array.isArray(info.pairs)) {
+        info.pairs.forEach(pIdx => {
+          if (pIdx >= 0 && pIdx < pairCount && !pairMethods[pIdx].includes(mName)) {
+            pairMethods[pIdx].push(mName);
+          }
+        });
+      }
+    }
+
+    if (Array.isArray(obj.season)) {
+      obj.season.forEach(pIdx => {
+        if (pIdx >= 0 && pIdx < pairCount && !pairMethods[pIdx].includes('season')) {
+          pairMethods[pIdx].push('season');
+        }
+      });
+    }
+
+    j2xTableBody.innerHTML = '';
+    for (let i = 0; i < pairCount; i++) {
+      const mList = pairMethods[i];
+      const methodStr = mList.join('、') || 'season';
+      const articleStr = (mList.length === 1 && mList[0] !== 'season') ? (methodArticleMap[mList[0]] || '') : '';
+      const pairLinks = Array.isArray(obj.pairs[i]) ? obj.pairs[i] : [];
+      const pairNotes = (Array.isArray(obj.pairNotes) && Array.isArray(obj.pairNotes[i])) ? obj.pairNotes[i] : [];
+      const n1 = pairNotes[0] || extractAnchorText(pairLinks[0] || '');
+      const n2 = pairNotes[1] || extractAnchorText(pairLinks[1] || '');
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${i}</td>
+        <td><strong>${escapeHtml(methodStr)}</strong></td>
+        <td>${articleStr ? `<code>${escapeHtml(articleStr)}</code>` : '<span style="color:var(--muted);">-</span>'}</td>
+        <td>${escapeHtml(n1)}</td>
+        <td>${escapeHtml(n2)}</td>
+      `;
+      j2xTableBody.appendChild(tr);
+    }
+
+    j2xPreviewCard.classList.remove('hidden');
+    j2xConvertBtn.disabled = false;
+    showBanner(j2xMessage, 'ok', `読込完了：${label}（${pairCount}ペア / ${Object.keys(obj.methods).length}メソッド）。下のボタンからXLSXを生成できます。`);
+  }
+
+  async function handleLocalJsonFile(file) {
+    if (!file) return;
+    j2xFileName.textContent = `${file.name} (${formatBytes(file.size)})`;
+    j2xDropzone.classList.add('has-file');
+    try {
+      const text = await file.text();
+      const obj = JSON.parse(text);
+      loadJsonObject(obj, file.name);
+    } catch (err) {
+      loadedJsonObj = null;
+      j2xConvertBtn.disabled = true;
+      showBanner(j2xMessage, 'err', 'JSON読込エラー: ' + (err && err.message ? err.message : String(err)));
+    }
+  }
+
+  j2xFileInput.addEventListener('change', () => {
+    if (j2xFileInput.files && j2xFileInput.files[0]) {
+      handleLocalJsonFile(j2xFileInput.files[0]);
+    }
+  });
+  bindDropzone(j2xDropzone, handleLocalJsonFile);
+
+  j2xRepoFetchBtn.addEventListener('click', async () => {
+    const url = j2xRepoUrl.value.trim();
+    if (!url) {
+      showBanner(j2xMessage, 'err', '読み込むJSONのURLまたは相対パスを入力してください。');
+      return;
+    }
+    j2xRepoFetchBtn.disabled = true;
+    showBanner(j2xMessage, 'ok', 'JSONを取得中...');
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const obj = await res.json();
+      loadJsonObject(obj, url);
+    } catch (err) {
+      loadedJsonObj = null;
+      j2xConvertBtn.disabled = true;
+      showBanner(j2xMessage, 'err', 'JSON取得エラー: ' + (err && err.message ? err.message : String(err)));
+    } finally {
+      j2xRepoFetchBtn.disabled = false;
+    }
+  });
+
+  j2xConvertBtn.addEventListener('click', () => {
+    if (!loadedJsonObj || !window.XLSX) return;
+    try {
+      const pairCount = loadedJsonObj.pairs.length;
+      const pairMethods = Array.from({ length: pairCount }, () => []);
+      const methodArticleMap = {};
+
+      for (const [mName, info] of Object.entries(loadedJsonObj.methods || {})) {
+        if (!info) continue;
+        methodArticleMap[mName] = info.article || '';
+        if (Array.isArray(info.pairs)) {
+          info.pairs.forEach(pIdx => {
+            if (pIdx >= 0 && pIdx < pairCount && !pairMethods[pIdx].includes(mName)) {
+              pairMethods[pIdx].push(mName);
+            }
+          });
+        }
+      }
+      if (Array.isArray(loadedJsonObj.season)) {
+        loadedJsonObj.season.forEach(pIdx => {
+          if (pIdx >= 0 && pIdx < pairCount && !pairMethods[pIdx].includes('season')) {
+            pairMethods[pIdx].push('season');
+          }
+        });
+      }
+
+      const aoa = [['method', 'article', 'notes', 'link']];
+      const merges = [];
+
+      for (let i = 0; i < pairCount; i++) {
+        const mList = pairMethods[i];
+        const methodStr = mList.join('、') || 'season';
+        const articleStr = (mList.length === 1 && mList[0] !== 'season') ? (methodArticleMap[mList[0]] || '') : '';
+        const pairLinks = Array.isArray(loadedJsonObj.pairs[i]) ? loadedJsonObj.pairs[i] : [];
+        const pairNotes = (Array.isArray(loadedJsonObj.pairNotes) && Array.isArray(loadedJsonObj.pairNotes[i])) ? loadedJsonObj.pairNotes[i] : [];
+
+        const startRowIdx = aoa.length;
+        const itemCount = Math.max(pairLinks.length, 2);
+        for (let k = 0; k < itemCount; k++) {
+          const lnk = pairLinks[k] || '';
+          const note = pairNotes[k] || extractAnchorText(lnk);
+          aoa.push([
+            k === 0 ? methodStr : '',
+            k === 0 ? articleStr : '',
+            note,
+            lnk
+          ]);
+        }
+        if (itemCount > 1) {
+          merges.push({
+            s: { r: startRowIdx, c: 0 },
+            e: { r: startRowIdx + itemCount - 1, c: 0 }
+          });
+        }
+      }
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!merges'] = merges;
+      ws['!cols'] = [
+        { wch: 24 },
+        { wch: 18 },
+        { wch: 28 },
+        { wch: 80 }
+      ];
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'dynamic_affiliate');
+      const wbOut = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+      const blob = new Blob([wbOut], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      });
+      downloadBlob(blob, 'dynamic_affiliate.xlsx');
+      showBanner(j2xMessage, 'ok', 'dynamic_affiliate.xlsx を生成・ダウンロードしました（A列2行結合済み）。');
+    } catch (err) {
+      showBanner(j2xMessage, 'err', 'XLSX生成エラー: ' + (err && err.message ? err.message : String(err)));
+    }
+  });
+
+  j2xResetBtn.addEventListener('click', () => {
+    loadedJsonObj = null;
+    j2xFileInput.value = '';
+    j2xFileName.textContent = '.json ファイルを選択してください';
+    j2xDropzone.classList.remove('has-file');
+    j2xConvertBtn.disabled = true;
+    j2xPreviewCard.classList.add('hidden');
+    j2xTableBody.innerHTML = '';
+    showBanner(j2xMessage, '', '');
+  });
+})();
+</script>
+</body>
+</html>
